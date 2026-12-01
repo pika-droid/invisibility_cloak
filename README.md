@@ -99,7 +99,6 @@ mypy src
 
 ## Known Issues & Future Fixes
 
-- **Post-refactor live hardware verification pending:** Automated unit tests, `ruff`, `mypy`, and `--self-test` pass, but live webcam capture, Tkinter GUI interaction, and real GPU inference (`SAM 2`, `YOLO-World`, `SegFormer`, `Depth Anything V2`, `LaMa`) still need end-to-end manual verification on physical hardware.
 - **Capture-thread ML throttling:** Heavy ML models (`LaMa`, `SegFormer`, `Depth Anything V2`) run synchronously on the capture thread to keep PyTorch/CUDA initialization single-threaded; while the Tkinter UI no longer freezes, live preview FPS drops during heavy inference until a dedicated async ML worker queue is added.
 - **`SAMClickSegmenter` fast-motion box drift:** After the initial click locks `last_box`, fast cloth movement out of that bounding box can cause SAM 2 to track another object inside the box until you click again.
 - **Upright hand-gesture assumption:** `GestureController` classifies MediaPipe landmarks using vertical coordinates (`y`), so gestures assume an upright hand orientation.
