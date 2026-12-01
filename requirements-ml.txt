@@ -1,0 +1,11 @@
+--extra-index-url https://download.pytorch.org/whl/cu130
+torch
+torchvision
+ultralytics
+ftfy
+wcwidth
+clip @ git+https://github.com/ultralytics/CLIP.git
+mediapipe
+transformers
+timm
+simple-lama-inpainting
