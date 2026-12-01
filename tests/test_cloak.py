@@ -179,9 +179,9 @@ class AppTests(unittest.TestCase):
 
     def test_automatic_setup_and_default_red_without_setup_keys(self):
         with ExitStack() as stack:
-            camera, background, show, destroy, keys = self.setup_app(stack)
+            _camera, background, _show, _destroy, keys = self.setup_app(stack)
             cloth = cv2.cvtColor(np.full_like(background, (179, 230, 160)), cv2.COLOR_HSV2BGR)
-            camera.read.side_effect = [(True, background), (True, cloth)]
+            _camera.read.side_effect = [(True, background), (True, cloth)]
             keys.side_effect = [-1, ord("q")]
             blend = stack.enter_context(patch.object(app, "composite", wraps=app.composite))
             self.assertEqual(app.run(["--classic", "--countdown", "0", "--samples", "1"]), 0)
@@ -191,18 +191,19 @@ class AppTests(unittest.TestCase):
 
     def test_mask_toggle_shows_mask_and_closes_window(self):
         with ExitStack() as stack:
-            camera, frame, show, destroy, keys = self.setup_app(stack)
+            _camera, frame, show, _destroy, keys = self.setup_app(stack)
             keys.side_effect = [ord("m"), ord("m"), ord("q")]
             self.assertEqual(app.run(["--classic", "--countdown", "0", "--samples", "1"]), 0)
             masks = [call.args[1] for call in show.call_args_list if call.args[0] == app.MASK]
             self.assertTrue(masks)
-            np.testing.assert_array_equal(masks[0], (app.cloth_alpha(cv2.flip(frame, 1)) * 255).astype(np.uint8))
+            expected_mask = (app.cloth_alpha(cv2.flip(frame, 1)) * 255).astype(np.uint8)
+            np.testing.assert_array_equal(masks[0], expected_mask)
             cv2.destroyWindow.assert_called_once_with(app.MASK)
 
     def test_escape_and_window_close_release_camera(self):
         for key, visible in [(27, 1), (-1, 0)]:
             with self.subTest(key=key), ExitStack() as stack:
-                camera, frame, show, destroy, keys = self.setup_app(stack)
+                camera, _frame, _show, destroy, keys = self.setup_app(stack)
                 keys.return_value = key
                 cv2.getWindowProperty.return_value = visible
                 self.assertEqual(app.run(["--classic"]), 0)
@@ -212,13 +213,15 @@ class AppTests(unittest.TestCase):
     def test_camera_errors_release_resources(self):
         for failure in ("open", "read", "processing"):
             with self.subTest(failure=failure), ExitStack() as stack:
-                camera, frame, show, destroy, keys = self.setup_app(stack)
+                camera, _frame, _show, destroy, _keys = self.setup_app(stack)
                 if failure == "open":
                     camera.isOpened.return_value = False
                 elif failure == "read":
                     camera.read.return_value = (False, None)
                 else:
-                    stack.enter_context(patch.object(app, "cloth_alpha", side_effect=RuntimeError("test error")))
+                    stack.enter_context(
+                        patch.object(app, "cloth_alpha", side_effect=RuntimeError("test error"))
+                    )
                 self.assertEqual(app.run(["--classic"]), 1)
                 camera.release.assert_called_once()
                 destroy.assert_called_once()
@@ -236,10 +239,11 @@ class AppTests(unittest.TestCase):
             tmp_path = Path(tmp)
             bg_path = tmp_path / "room.png"
             rec_out = tmp_path / "classic_rec.mp4"
-            camera, frame, show, destroy, keys = self.setup_app(stack)
+            _camera, frame, _show, _destroy, keys = self.setup_app(stack)
             keys.side_effect = [ord("r"), ord("r"), ord("q")]
             stack.enter_context(patch.object(app, "make_export_path", return_value=rec_out))
-            self.assertEqual(app.run(["--classic", "--countdown", "0", "--samples", "1", "--save-bg", str(bg_path)]), 0)
+            args = ["--classic", "--countdown", "0", "--samples", "1", "--save-bg", str(bg_path)]
+            self.assertEqual(app.run(args), 0)
             self.assertTrue(bg_path.exists())
             self.assertTrue(rec_out.exists())
             self.assertGreater(rec_out.stat().st_size, 500)
@@ -293,7 +297,7 @@ class EffectsTests(unittest.TestCase):
         rng = np.random.default_rng(7)
         base = rng.integers(0, 255, (80, 80, 3), dtype=np.uint8)
         shifted = np.roll(base, shift=6, axis=1)
-        dx, dy, mag = fx.estimate_camera_shift(shifted, base)
+        _dx, _dy, mag = fx.estimate_camera_shift(shifted, base)
         self.assertGreater(mag, 4.5)
 
         spill_frame = np.full((20, 20, 3), (0, 0, 255), np.uint8)
@@ -334,7 +338,9 @@ class EffectsTests(unittest.TestCase):
             writer_mock = patch.object(cv2, "VideoWriter").start()
             self.addCleanup(patch.stopall)
             writer_mock.return_value.isOpened.return_value = True
-            fb_rec = fx.PacedVideoRecorder(tmp_path / "fb.mp4", 64, 48, fps=30.0, prefer_ffmpeg=False)
+            fb_rec = fx.PacedVideoRecorder(
+                tmp_path / "fb.mp4", 64, 48, fps=30.0, prefer_ffmpeg=False
+            )
             self.assertEqual(fb_rec.write(frame, now=0.0), 1)
             fb_rec.release()
             writer_mock.return_value.release.assert_called_once()
@@ -349,7 +355,10 @@ class EffectsTests(unittest.TestCase):
                 fx.PortalSource(tmp_path / "missing.png")
 
             cfg_path = tmp_path / "cfg.json"
-            fx.save_config(cfg_path, {"color_key": app.PRESETS["green"], "min_sat": 120, "single_cloak": True})
+            fx.save_config(
+                cfg_path,
+                {"color_key": app.PRESETS["green"], "min_sat": 120, "single_cloak": True},
+            )
             loaded = fx.load_config(cfg_path)
             self.assertEqual(loaded["min_sat"], 120)
             self.assertTrue(loaded["single_cloak"])
@@ -380,7 +389,11 @@ class MLTests(unittest.TestCase):
             self.assertIsNotNone(loaded)
             self.assertEqual(calls, 1)
 
-            err_model = reg.get_or_load_async("fail", lambda _d: (_ for _ in ()).throw(RuntimeError("boom")), "FailTest")
+            err_model = reg.get_or_load_async(
+                "fail",
+                lambda _d: (_ for _ in ()).throw(RuntimeError("boom")),
+                "FailTest",
+            )
             self.assertIsNone(err_model)
             for _ in range(50):
                 if not reg.is_loading("fail"):
@@ -392,7 +405,11 @@ class MLTests(unittest.TestCase):
             import os
             self.assertEqual(os.environ.get("HF_DEACTIVATE_ASYNC_LOAD"), "1")
             retry_reg = ml.MLRegistry(retry_cooldown=0.0, log_dir=Path(tmp))
-            retry_reg.get_or_load_async("r", lambda _d: (_ for _ in ()).throw(RuntimeError("tmp")), "Retry")
+            retry_reg.get_or_load_async(
+                "r",
+                lambda _d: (_ for _ in ()).throw(RuntimeError("tmp")),
+                "Retry",
+            )
             for _ in range(50):
                 if not retry_reg.is_loading("r"):
                     break
@@ -476,7 +493,11 @@ class MLTests(unittest.TestCase):
         closeness[0:10, :] = 0.9
         closeness[10:20, :] = 0.1
         det.estimate_closeness = lambda _f: closeness
-        gated = det.gate_alpha(np.zeros((20, 20, 3), np.uint8), np.ones((20, 20), np.float32), depth_cutoff=0.4)
+        gated = det.gate_alpha(
+            np.zeros((20, 20, 3), np.uint8),
+            np.ones((20, 20), np.float32),
+            depth_cutoff=0.4,
+        )
         self.assertEqual(float(gated[5, 5]), 1.0)
         self.assertEqual(float(gated[15, 5]), 0.0)
 
@@ -509,7 +530,9 @@ class StudioControllerTests(unittest.TestCase):
         import invisibility_cloak.ui as cloak_ui
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            ctrl = cloak_ui.StudioController(app, config_path=tmp_path / "cfg.json", log_dir=tmp_path / "logs")
+            ctrl = cloak_ui.StudioController(
+                app, config_path=tmp_path / "cfg.json", log_dir=tmp_path / "logs"
+            )
             bg = np.full((60, 80, 3), (120, 60, 30), np.uint8)
             ctrl.capture.background = bg
             frame = bg.copy()
@@ -531,7 +554,9 @@ class StudioControllerTests(unittest.TestCase):
             self.assertEqual(ctrl.detection_mode, "Color: Custom (Click Cloth)")
             ctrl.save_current_config()
 
-            ctrl2 = cloak_ui.StudioController(app, config_path=tmp_path / "cfg.json", log_dir=tmp_path / "logs")
+            ctrl2 = cloak_ui.StudioController(
+                app, config_path=tmp_path / "cfg.json", log_dir=tmp_path / "logs"
+            )
             self.assertTrue(ctrl2.single_cloak)
             self.assertTrue(ctrl2.bg_diff_gate)
 
@@ -554,7 +579,9 @@ class StudioControllerTests(unittest.TestCase):
         import threading
         import invisibility_cloak.ui as cloak_ui
         with tempfile.TemporaryDirectory() as tmp:
-            ctrl = cloak_ui.StudioController(app, config_path=Path(tmp) / "cfg.json", log_dir=Path(tmp) / "logs")
+            ctrl = cloak_ui.StudioController(
+                app, config_path=Path(tmp) / "cfg.json", log_dir=Path(tmp) / "logs"
+            )
             frame = np.full((60, 80, 3), (0, 0, 220), np.uint8)
             ctrl.capture.background = np.full((60, 80, 3), (80, 80, 80), np.uint8)
             errors = []
@@ -589,7 +616,9 @@ class StudioControllerTests(unittest.TestCase):
             self.assertIn("ValueError: sam test error", text)
             self.assertIn("unit-test", text)
 
-            ctrl = cloak_ui.StudioController(app, config_path=Path(tmp) / "cfg.json", log_dir=log_dir)
+            ctrl = cloak_ui.StudioController(
+                app, config_path=Path(tmp) / "cfg.json", log_dir=log_dir
+            )
             ctrl.detection_mode = "ML: Click Any Cloth (SAM 2)"
             frame = np.zeros((60, 80, 3), np.uint8)
 
@@ -609,16 +638,23 @@ class StudioControllerTests(unittest.TestCase):
             self.assertEqual(ctrl._pending_sam_point, (12, 34))
 
             with patch.object(ctrl.ml_registry, "get_or_load", return_value=fake_sam):
-                out, alpha = ctrl.process_frame(frame, now=2.0)
+                _out, alpha = ctrl.process_frame(frame, now=2.0)
             self.assertEqual(fake_sam.points, [(12, 34)])
             self.assertIsNone(ctrl._pending_sam_point)
             self.assertEqual(alpha.shape, (60, 80))
 
             import invisibility_cloak.ml as ml
             sync_reg = ml.MLRegistry(retry_cooldown=0.0, log_dir=log_dir)
-            self.assertIsNone(sync_reg.get_or_load("bad", lambda _d: (_ for _ in ()).throw(RuntimeError("sync fail")), "Bad"))
+            self.assertIsNone(
+                sync_reg.get_or_load(
+                    "bad",
+                    lambda _d: (_ for _ in ()).throw(RuntimeError("sync fail")),
+                    "Bad",
+                )
+            )
             self.assertIn("sync fail", sync_reg.get_error("bad") or "")
-            self.assertEqual(sync_reg.get_or_load("bad", lambda d: {"d": d}, "Bad")["d"], sync_reg.device)
+            loaded_bad = sync_reg.get_or_load("bad", lambda d: {"d": d}, "Bad")
+            self.assertEqual(loaded_bad["d"], sync_reg.device)
             ctrl.close()
 
 
@@ -628,7 +664,10 @@ class RefactorAndEdgeCaseTests(unittest.TestCase):
         import invisibility_cloak.config as cfg
         import invisibility_cloak.ui as cloak_ui
 
-        self.assertEqual(cfg.DetectionMode.parse("Color: Green Screen"), cfg.DetectionMode.COLOR_GREEN)
+        self.assertEqual(
+            cfg.DetectionMode.parse("Color: Green Screen"),
+            cfg.DetectionMode.COLOR_GREEN,
+        )
         self.assertEqual(cfg.DetectionMode.parse("color_blue"), cfg.DetectionMode.COLOR_BLUE)
         self.assertEqual(cfg.EffectMode.parse("edge glow"), cfg.EffectMode.EDGE_GLOW)
         with self.assertRaises(ValueError):
@@ -636,17 +675,30 @@ class RefactorAndEdgeCaseTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "cfg.json"
-            cfg.save_config(cfg_path, {"color_key": app.PRESETS["green"], "min_sat": 115, "min_val": 42})
+            cfg.save_config(
+                cfg_path,
+                {"color_key": app.PRESETS["green"], "min_sat": 115, "min_val": 42},
+            )
 
             # Without explicit --color, saved green config wins.
             args_default = cli.parse_args([])
-            ctrl_saved = cloak_ui.StudioController(app, args=args_default, config_path=cfg_path, log_dir=Path(tmp) / "logs")
+            ctrl_saved = cloak_ui.StudioController(
+                app,
+                args=args_default,
+                config_path=cfg_path,
+                log_dir=Path(tmp) / "logs",
+            )
             self.assertEqual(ctrl_saved.detection_mode, "Color: Green Screen")
             self.assertEqual(ctrl_saved.min_sat, 115)
 
             # With explicit --color blue, CLI overrides saved green config.
             args_blue = cli.parse_args(["--color", "blue", "--shadow-boost"])
-            ctrl_cli = cloak_ui.StudioController(app, args=args_blue, config_path=cfg_path, log_dir=Path(tmp) / "logs")
+            ctrl_cli = cloak_ui.StudioController(
+                app,
+                args=args_blue,
+                config_path=cfg_path,
+                log_dir=Path(tmp) / "logs",
+            )
             self.assertEqual(ctrl_cli.detection_mode, "Color: Blue Screen")
             self.assertEqual(ctrl_cli.color_key.name, "blue")
             self.assertTrue(ctrl_cli.shadow_boost)
@@ -681,7 +733,8 @@ class RefactorAndEdgeCaseTests(unittest.TestCase):
             bg = np.full((80, 80, 3), (80, 80, 80), dtype=np.uint8)
             ctrl.capture.background = bg
             frame = bg.copy()
-            # Larger static red region matching background (should be removed by bg_diff_gate BEFORE single_cloak)
+            # Larger static red region matching background
+            # (should be removed by bg_diff_gate BEFORE single_cloak)
             bg[5:45, 5:45] = (0, 0, 220)
             frame[5:45, 5:45] = (0, 0, 220)
             # Smaller moving red cloak that differs from background
@@ -774,15 +827,19 @@ class RefactorAndEdgeCaseTests(unittest.TestCase):
             with patch.object(fx, "_FfmpegWriter", side_effect=RuntimeError("no ffmpeg")), \
                  patch.object(cv2, "VideoWriter") as vw:
                 vw.return_value.isOpened.return_value = True
-                with self.assertLogs("cloak.effects", level=logging.WARNING):
-                    with fx.PacedVideoRecorder(tmp_path / "ctx.mp4", 64, 48, fps=30.0) as rec:
-                        rec.write(np.zeros((48, 64, 3), dtype=np.uint8), now=0.0)
-                        rec.write(np.zeros((48, 64, 3), dtype=np.uint8), now=2.0)  # triggers stall cap
+                with (
+                    self.assertLogs("cloak.effects", level=logging.WARNING),
+                    fx.PacedVideoRecorder(tmp_path / "ctx.mp4", 64, 48, fps=30.0) as rec,
+                ):
+                    rec.write(np.zeros((48, 64, 3), dtype=np.uint8), now=0.0)
+                    # Triggers stall cap
+                    rec.write(np.zeros((48, 64, 3), dtype=np.uint8), now=2.0)
                 vw.return_value.release.assert_called_once()
 
             # PortalSource video wraparound
             vid_path = tmp_path / "loop.avi"
-            vw_real = cv2.VideoWriter(str(vid_path), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (32, 24))
+            fourcc = cv2.VideoWriter_fourcc(*"MJPG")
+            vw_real = cv2.VideoWriter(str(vid_path), fourcc, 10.0, (32, 24))
             vw_real.write(np.full((24, 32, 3), (10, 20, 30), dtype=np.uint8))
             vw_real.release()
             with fx.PortalSource(vid_path) as portal:
@@ -802,7 +859,15 @@ class RefactorAndEdgeCaseTests(unittest.TestCase):
 
         # TextPromptSegmenter GrabCut fallback
         class FakeBoxes:
-            xyxy = type("T", (), {"detach": lambda self: self, "cpu": lambda self: self, "numpy": lambda self: np.array([[2.0, 2.0, 30.0, 30.0]])})()
+            xyxy = type(
+                "T",
+                (),
+                {
+                    "detach": lambda self: self,
+                    "cpu": lambda self: self,
+                    "numpy": lambda self: np.array([[2.0, 2.0, 30.0, 30.0]]),
+                },
+            )()
 
             def __len__(self):
                 return 1
