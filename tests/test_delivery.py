@@ -18,7 +18,10 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("PASS: red detection", result.stdout)
 
-    @unittest.skipUnless(shutil.which("bash"), "macOS launcher needs bash")
+    @unittest.skipIf(
+        sys.platform.startswith("win") or shutil.which("bash") is None,
+        "macOS launcher needs POSIX bash",
+    )
     def test_launcher_has_valid_shell_syntax(self):
         result = subprocess.run(["bash", "-n", str(ROOT / "Start.command")],
                                 capture_output=True, text=True)
