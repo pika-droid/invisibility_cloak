@@ -35,6 +35,12 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
+For editable installation and developer tooling (`ruff`, `mypy`, `pytest`):
+
+```powershell
+python -m pip install -e ".[dev]"
+```
+
 *(macOS/Linux: `source .venv/bin/activate`)*
 
 ### 2. Optional GPU ML Setup (NVIDIA CUDA)
@@ -48,7 +54,10 @@ python invisibility_cloak.py --download-models
 ### 3. Launch
 - **Windows:** Double-click `Start.bat` or run `python invisibility_cloak.py`
 - **macOS:** Double-click `Start.command` or run `python invisibility_cloak.py`
+- **Installed CLI / module:** `invisibility-cloak` or `python -m invisibility_cloak`
 - **Classic OpenCV-only window:** `python invisibility_cloak.py --classic`
+
+*(Snapshots and H.264 MP4 recordings are saved under `exports/` with millisecond-unique filenames.)*
 
 ---
 
@@ -63,19 +72,36 @@ python invisibility_cloak.py --download-models
 python invisibility_cloak.py --self-test
 ```
 
-## Tests
+## Tests & Quality Checks
 
 ```bash
 python invisibility_cloak.py --self-test
 python -m unittest discover -s tests -v
+pytest -v
+ruff check .
+mypy src
 ```
 
-## Project Files
-- `invisibility_cloak.py` — CLI entry point, core color-keying, and `--classic` OpenCV loop.
-- `cloak_ui.py` — Tkinter Studio UI (`StudioApp`) and thread-safe `StudioController`.
-- `cloak_effects.py` — Non-ML effects, exposure matching, spill suppression, `PacedVideoRecorder`, and `PortalSource`.
-- `cloak_ml.py` — GPU ML backends (`SAM 2`, `YOLO-World`, `MediaPipe`, `SegFormer`, `Depth Anything V2`, `LaMa`).
-- `cloak_logs.py` — Rotating logs (`logs/cloak.log`) and crash/native fault reports (`logs/crash_*.log`, `logs/fatal_native.log`).
-- `requirements.txt` / `requirements-ml.txt` — Core and CUDA ML dependencies.
+## Project Structure
+- `invisibility_cloak.py` — Backwards-compatible CLI entry point and public API shim.
+- `src/invisibility_cloak/` — Core package:
+  - `core.py` — Color-keying (`ColorKey`, `cloth_alpha`), `AlphaSmoother`, `BackgroundCapture`, `open_camera`, and `FpsMeter`.
+  - `effects.py` — ROI-optimized visual effects, `suppress_spill`, `match_exposure`, `PacedVideoRecorder`, and `PortalSource`.
+  - `config.py` — `DetectionMode`, `BackgroundMode`, and `EffectMode` enums plus atomic `.cloak_config.json` persistence.
+  - `logging_utils.py` — Rotating logs (`logs/cloak.log`) and thread-safe crash/native fault reports (`logs/crash_*.log`, `logs/fatal_native.log`).
+  - `ml/` — Lazy-loaded ML backends (`registry.py`, `segmenters.py`, `inpaint.py`, `gestures.py`).
+  - `ui/` — Thread-safe `StudioController` (snapshot-based concurrency) and Tkinter `StudioApp`.
+  - `classic.py` & `cli.py` — `--classic` OpenCV loop and CLI argument parser.
+- `pyproject.toml` / `requirements.txt` / `requirements-ml.txt` — Package metadata, dev tools (`ruff`, `mypy`, `pytest`), and CUDA ML dependencies.
+- `.github/workflows/ci.yml` — Automated CI checks (`ruff`, `mypy`, `unittest`, `--self-test`).
 - `Start.bat` / `Start.command` — Windows and macOS launchers.
 - `tests/` — Camera-free unit and integration tests.
+
+## Known Issues & Future Fixes
+
+- **Post-refactor live hardware verification pending:** Automated unit tests, `ruff`, `mypy`, and `--self-test` pass, but live webcam capture, Tkinter GUI interaction, and real GPU inference (`SAM 2`, `YOLO-World`, `SegFormer`, `Depth Anything V2`, `LaMa`) still need end-to-end manual verification on physical hardware.
+- **Capture-thread ML throttling:** Heavy ML models (`LaMa`, `SegFormer`, `Depth Anything V2`) run synchronously on the capture thread to keep PyTorch/CUDA initialization single-threaded; while the Tkinter UI no longer freezes, live preview FPS drops during heavy inference until a dedicated async ML worker queue is added.
+- **`SAMClickSegmenter` fast-motion box drift:** After the initial click locks `last_box`, fast cloth movement out of that bounding box can cause SAM 2 to track another object inside the box until you click again.
+- **Upright hand-gesture assumption:** `GestureController` classifies MediaPipe landmarks using vertical coordinates (`y`), so gestures assume an upright hand orientation.
+- **Duplicate public re-export list:** `invisibility_cloak.py` and `src/invisibility_cloak/__init__.py` both list re-exported `core` symbols; `invisibility_cloak.py` can be simplified to re-export directly from `invisibility_cloak.__init__`.
+- **Windows `bash` test skip:** `test_launcher_has_valid_shell_syntax` in `tests/test_delivery.py` is skipped on Windows when `bash` is not installed (covered on Linux/macOS CI).
