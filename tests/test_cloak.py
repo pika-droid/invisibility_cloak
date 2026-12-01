@@ -368,6 +368,7 @@ class EffectsTests(unittest.TestCase):
 class MLTests(unittest.TestCase):
     def test_registry_lazy_loading_success_and_error(self):
         import time
+
         import invisibility_cloak.ml as ml
         with tempfile.TemporaryDirectory() as tmp:
             reg = ml.MLRegistry(log_dir=Path(tmp))
@@ -452,13 +453,15 @@ class MLTests(unittest.TestCase):
 
     def test_sam_text_depth_and_lama_mocked(self):
         import types
+
         import invisibility_cloak.ml as ml
 
         fake_mask = np.zeros((20, 20), np.float32)
         fake_mask[5:15, 5:15] = 1.0
 
         class FakeMasks:
-            data = [fake_mask]
+            def __init__(self) -> None:
+                self.data = [fake_mask]
 
         class FakeResult:
             masks = FakeMasks()
@@ -577,6 +580,7 @@ class StudioControllerTests(unittest.TestCase):
 
     def test_studio_controller_thread_safety(self):
         import threading
+
         import invisibility_cloak.ui as cloak_ui
         with tempfile.TemporaryDirectory() as tmp:
             ctrl = cloak_ui.StudioController(
@@ -720,6 +724,7 @@ class RefactorAndEdgeCaseTests(unittest.TestCase):
     def test_mask_refinement_order_and_nonblocking_controller(self):
         import threading
         import time
+
         import invisibility_cloak.ui as cloak_ui
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -802,6 +807,7 @@ class RefactorAndEdgeCaseTests(unittest.TestCase):
     def test_ml_wrappers_portal_loop_and_recorder_context(self):
         import logging
         import types
+
         import invisibility_cloak.effects as fx
         import invisibility_cloak.logging_utils as logs
         import invisibility_cloak.ml as ml
@@ -898,6 +904,7 @@ class RefactorAndEdgeCaseTests(unittest.TestCase):
 
     def test_alpha_smoother_concurrent_reset_and_no_bg_copy(self):
         import threading
+
         import invisibility_cloak.ui as cloak_ui
 
         smoother = app.AlphaSmoother(blend=0.65)

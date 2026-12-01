@@ -100,7 +100,7 @@ def match_exposure(frame: U8Array, background: U8Array | None, alpha: F32Array) 
     bg_means = np.maximum(background[stationary].mean(axis=0), 1.0)
     gains = np.clip(frame_means / bg_means, 0.6, 1.6).astype(np.float32)
     matched = background.astype(np.float32) * gains[None, None, :]
-    return np.clip(matched, 0, 255).astype(np.uint8)
+    return np.asarray(np.clip(matched, 0, 255), dtype=np.uint8)
 
 
 def estimate_camera_shift(
@@ -152,7 +152,9 @@ def suppress_spill(frame: U8Array, alpha: F32Array, key: ColorKey | None = None)
     hsv_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
 
     if key is not None:
-        band_roi = band_roi & _hue_match_mask(hsv_roi[:, :, 0], key, tol=20)
+        band_roi = band_roi & _hue_match_mask(
+            np.asarray(hsv_roi[:, :, 0], dtype=np.uint8), key, tol=20
+        )
         if not np.any(band_roi):
             return frame
 
@@ -173,7 +175,7 @@ def _effect_invisible(
     alpha: F32Array,
     **_kwargs: Any,
 ) -> U8Array:
-    if alpha.size == 0 or float(alpha.max()) <= 1e-4:
+    if alpha.size == 0 or float(np.max(alpha)) <= 1e-4:
         return frame.copy()
     x, y, bw, bh = cv2.boundingRect((alpha > 1e-4).astype(np.uint8))
     if bw <= 0 or bh <= 0:
@@ -195,7 +197,7 @@ def _effect_ghost(
     opacity: float = 0.7,
     **_kwargs: Any,
 ) -> U8Array:
-    if alpha.size == 0 or float(alpha.max()) <= 1e-4:
+    if alpha.size == 0 or float(np.max(alpha)) <= 1e-4:
         return frame.copy()
     op = float(np.clip(opacity, 0.05, 1.0))
     a = (alpha * np.float32(op))[..., None]
@@ -204,7 +206,10 @@ def _effect_ghost(
     tinted[:, :, 0] = np.clip(tinted[:, :, 0] * 1.15 + 15.0, 0, 255)
     tinted[:, :, 2] = tinted[:, :, 2] * 0.85
     blended_fg = frame * (np.float32(1.0) - tint_w) + tinted * tint_w
-    return np.clip(blended_fg * (np.float32(1.0) - a) + background * a, 0, 255).astype(np.uint8)
+    return np.asarray(
+        np.clip(blended_fg * (np.float32(1.0) - a) + background * a, 0, 255),
+        dtype=np.uint8,
+    )
 
 
 @lru_cache(maxsize=4)
@@ -225,7 +230,7 @@ def _effect_predator(
     phase: float = 0.0,
     **_kwargs: Any,
 ) -> U8Array:
-    if alpha.size == 0 or float(alpha.max()) <= 1e-4:
+    if alpha.size == 0 or float(np.max(alpha)) <= 1e-4:
         return frame.copy()
     h, w = frame.shape[:2]
     gx = cv2.Sobel(alpha, cv2.CV_32F, 1, 0, ksize=5)
@@ -239,7 +244,10 @@ def _effect_predator(
     grad_mag = np.clip(np.hypot(gx, gy) * 1.2, 0.0, 0.45)[..., None]
     warped_bg = np.clip(warped_bg.astype(np.float32) + grad_mag * 90.0, 0, 255).astype(np.uint8)
     a = alpha[..., None]
-    return np.clip(frame * (np.float32(1.0) - a) + warped_bg * a, 0, 255).astype(np.uint8)
+    return np.asarray(
+        np.clip(frame * (np.float32(1.0) - a) + warped_bg * a, 0, 255),
+        dtype=np.uint8,
+    )
 
 
 def _effect_edge_glow(
@@ -248,7 +256,7 @@ def _effect_edge_glow(
     alpha: F32Array,
     **_kwargs: Any,
 ) -> U8Array:
-    if alpha.size == 0 or float(alpha.max()) <= 1e-4:
+    if alpha.size == 0 or float(np.max(alpha)) <= 1e-4:
         return frame.copy()
     a = alpha[..., None]
     base = frame * (np.float32(1.0) - a) + background * a
@@ -257,7 +265,10 @@ def _effect_edge_glow(
     eroded = cv2.erode(binary, _GLOW_KERNEL_9)
     edge_raw = (dilated - eroded).astype(np.float32) / 255.0
     edge = cv2.GaussianBlur(edge_raw, (9, 9), 0)
-    return np.clip(base + edge[..., None] * _GLOW_COLOR * 0.85, 0, 255).astype(np.uint8)
+    return np.asarray(
+        np.clip(base + edge[..., None] * _GLOW_COLOR * 0.85, 0, 255),
+        dtype=np.uint8,
+    )
 
 
 _EFFECT_RENDERERS = {
@@ -300,7 +311,7 @@ class _FfmpegWriter:
             pix_fmt_out="yuv420p",
             output_params=["-movflags", "+faststart", "-preset", "veryfast", "-crf", "20"],
         )
-        self._gen.send(None)  # type: ignore[arg-type]
+        self._gen.send(None)
 
     def write(self, frame: U8Array) -> None:
         if self._gen is not None:
@@ -342,7 +353,7 @@ class PacedVideoRecorder:
         if self.writer is None:
             cv_writer = cv2.VideoWriter(
                 str(self.path),
-                cv2.VideoWriter_fourcc(*"mp4v"),
+                cv2.VideoWriter.fourcc(*"mp4v"),
                 self.fps,
                 (self.width, self.height),
             )
@@ -375,7 +386,7 @@ class PacedVideoRecorder:
             self.writer.write(frame)
             self.frames_written = 1
             return 1
-        target_frames = max(1, int(round((t - self.start_time) * self.fps)) + 1)
+        target_frames = max(1, round((t - self.start_time) * self.fps) + 1)
         count = 0
         # Cap catch-up repeats per call to avoid stalling on long pauses
         while self.frames_written < target_frames and count < 15:

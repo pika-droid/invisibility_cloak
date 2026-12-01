@@ -37,8 +37,8 @@ class LamaInpainter:
             and self._last_mask is not None
             and (self._frame_counter % refresh_every) != 0
         ):
-            inter = np.count_nonzero((binary > 0) & (self._last_mask > 0))
-            union = max(1, np.count_nonzero((binary > 0) | (self._last_mask > 0)))
+            inter = int(np.count_nonzero((binary > 0) & (self._last_mask > 0)))
+            union = max(1, int(np.count_nonzero((binary > 0) | (self._last_mask > 0))))
             if (inter / union) > 0.85:
                 assert self._cached_bg is not None
                 return self._cached_bg

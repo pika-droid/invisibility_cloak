@@ -1,6 +1,7 @@
 """Tkinter Studio desktop window managing capture thread and UI widgets."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import suppress
 import logging
 from pathlib import Path
@@ -15,7 +16,7 @@ from invisibility_cloak import core as core_mod
 from invisibility_cloak import effects as fx
 from invisibility_cloak import logging_utils
 from invisibility_cloak.config import BackgroundMode, DetectionMode
-from invisibility_cloak.core import FpsMeter, F32Array, U8Array
+from invisibility_cloak.core import F32Array, FpsMeter, U8Array
 from invisibility_cloak.ui.controller import (
     BACKGROUND_MODES,
     DETECTION_MODES,
@@ -53,9 +54,7 @@ class StudioApp:
         self.root.title("Invisibility Cloak Studio")
         self.root.geometry("1220x820")
         self.root.configure(bg="#14171c")
-        self.root.report_callback_exception = (  # type: ignore[method-assign]
-            self._report_tk_exception
-        )
+        self.root.report_callback_exception = self._report_tk_exception
 
         self.stop_event = threading.Event()
         self.frame_lock = threading.Lock()
@@ -172,11 +171,15 @@ class StudioApp:
         )
         for label, attr in specs:
             var = self._tk.BooleanVar(value=bool(getattr(self.ctrl, attr)))
+
+            def _on_toggle(a: str = attr, v: Any = var) -> None:
+                self.ctrl.set_toggle(a, bool(v.get()))
+
             self._ttk.Checkbutton(
                 toggles,
                 text=label,
                 variable=var,
-                command=lambda a=attr, v=var: self.ctrl.set_toggle(a, bool(v.get())),
+                command=_on_toggle,
             ).pack(side=self._tk.LEFT, padx=4)
 
     def _build_sliders(self) -> None:
@@ -218,12 +221,16 @@ class StudioApp:
         )
         for label, var, lo, hi, setter in specs:
             self._ttk.Label(sliders, text=label).pack(side=self._tk.LEFT, padx=(6, 2))
+
+            def _on_slide(_v: str, s: Callable[[Any], None] = setter, vr: Any = var) -> None:
+                s(vr.get())
+
             self._ttk.Scale(
                 sliders,
                 from_=lo,
                 to=hi,
                 variable=var,
-                command=lambda _v, s=setter, vr=var: s(vr.get()),
+                command=_on_slide,
                 length=110,
             ).pack(side=self._tk.LEFT, padx=(0, 8))
 

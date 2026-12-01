@@ -89,7 +89,7 @@ class SAMClickSegmenter:
             mask_np = cv2.resize(mask_np.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)
         binary = (mask_np > 0.5).astype(np.uint8)
         ys, xs = np.where(binary > 0)
-        area = int(len(xs))
+        area = len(xs)
         if area > 0:
             if self._anchor_area is None:
                 self._anchor_area = area
@@ -137,7 +137,7 @@ class TextPromptSegmenter:
 
     def segment(self, frame: U8Array) -> F32Array:
         h, w = frame.shape[:2]
-        results = self.model.predict(frame, conf=0.25, verbose=False, device=self.device)
+        results: Any = self.model.predict(frame, conf=0.25, verbose=False, device=self.device)
         if not results or results[0].boxes is None or len(results[0].boxes) == 0:
             return np.zeros((h, w), dtype=np.float32)
 
@@ -299,7 +299,7 @@ class DepthGatedDetector:
                 depth.unsqueeze(1), size=(h, w), mode="bilinear", align_corners=False
             ).squeeze()
         d = depth.detach().cpu().numpy().astype(np.float32)
-        d_min, d_max = float(d.min()), float(d.max())
+        d_min, d_max = float(np.min(d)), float(np.max(d))
         if d_max - d_min < 1e-6:
             return np.ones((h, w), dtype=np.float32)
         return ((d - d_min) / (d_max - d_min)).astype(np.float32, copy=False)

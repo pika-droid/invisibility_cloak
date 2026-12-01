@@ -9,9 +9,8 @@ from typing import Any
 
 import cv2
 
-from invisibility_cloak import classic
+from invisibility_cloak import classic, logging_utils
 from invisibility_cloak import core as core_mod
-from invisibility_cloak import logging_utils
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:

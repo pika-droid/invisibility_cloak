@@ -129,7 +129,7 @@ def cloth_alpha(
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
     area_thresh = max(1, min_area // 4) if (scaled and min_area > 0) else min_area
-    mask = _filter_small_components(mask, area_thresh)
+    mask = _filter_small_components(np.asarray(mask, dtype=np.uint8), area_thresh)
     alpha = mask.astype(np.float32) / np.float32(255.0)
     alpha = np.asarray(cv2.GaussianBlur(alpha, (5, 5), 0), dtype=np.float32)
     if scaled:
@@ -153,7 +153,7 @@ class AlphaSmoother:
     def update(self, alpha: F32Array) -> F32Array:
         alpha_f32 = alpha.astype(np.float32, copy=False)
         prev = self.previous
-        if prev is None or prev.shape != alpha_f32.shape or float(prev.max()) == 0.0:
+        if prev is None or prev.shape != alpha_f32.shape or float(np.max(prev)) == 0.0:
             self.previous = alpha_f32.copy()
             return alpha_f32
         smoothed = np.asarray(
@@ -174,12 +174,13 @@ def composite(frame: U8Array, background: U8Array, alpha: F32Array) -> U8Array:
     """Alpha-composite background onto frame."""
     if background.shape != frame.shape or alpha.shape != frame.shape[:2]:
         raise ValueError("Background and mask must match the current camera frame.")
-    if alpha.size == 0 or float(alpha.max()) <= 1e-4:
+    if alpha.size == 0 or float(np.max(alpha)) <= 1e-4:
         return frame.copy()
     a = alpha.astype(np.float32, copy=False)[..., None]
-    return np.clip(
-        frame * (np.float32(1.0) - a) + background * a, 0, 255
-    ).astype(np.uint8)
+    return np.asarray(
+        np.clip(frame * (np.float32(1.0) - a) + background * a, 0, 255),
+        dtype=np.uint8,
+    )
 
 
 class BackgroundCapture:

@@ -110,7 +110,8 @@ def install_crash_hooks(log_dir: Path | str = LOG_DIR) -> logging.Logger:
             return logger
 
         if _fault_file is None:
-            _fault_file = open(target_dir / "fatal_native.log", "a", encoding="utf-8")
+            # Kept open for process lifetime so faulthandler can flush on native crashes.
+            _fault_file = open(target_dir / "fatal_native.log", "a", encoding="utf-8")  # noqa: SIM115
             faulthandler.enable(file=_fault_file, all_threads=True)
 
         _orig_sys_excepthook = sys.excepthook

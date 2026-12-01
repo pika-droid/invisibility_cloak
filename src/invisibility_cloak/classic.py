@@ -1,6 +1,7 @@
 """Classic OpenCV HighGUI loop for Invisibility Cloak."""
 from __future__ import annotations
 
+from contextlib import suppress
 from pathlib import Path
 import time
 from typing import Any
@@ -13,10 +14,8 @@ from invisibility_cloak import effects as fx
 
 
 def _attach_mouse(window: str, callback: Any) -> None:
-    try:
+    with suppress(cv2.error):
         cv2.setMouseCallback(window, callback)
-    except cv2.error:
-        pass
 
 
 def _attach_trackbars(window: str, key: core_mod.ColorKey) -> None:

@@ -1,6 +1,7 @@
 """Thread-safe frame-processing state machine independent of Tkinter widgets."""
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 import logging
 from pathlib import Path
@@ -14,8 +15,7 @@ import numpy as np
 from invisibility_cloak import config as cfg_mod
 from invisibility_cloak import core as core_mod
 from invisibility_cloak import effects as fx
-from invisibility_cloak import logging_utils
-from invisibility_cloak import ml
+from invisibility_cloak import logging_utils, ml
 from invisibility_cloak.config import BackgroundMode, DetectionMode, EffectMode
 from invisibility_cloak.core import ColorKey, F32Array, U8Array
 
@@ -162,22 +162,16 @@ class StudioController:
                 setattr(self, attr, bool(cfg[attr]))
 
         if "detection_mode" in cfg:
-            try:
+            with suppress(ValueError):
                 self.detection_mode = DetectionMode.parse(str(cfg["detection_mode"])).label
-            except ValueError:
-                pass
         if "background_mode" in cfg:
-            try:
+            with suppress(ValueError):
                 bg_enum = BackgroundMode.parse(str(cfg["background_mode"]))
                 if bg_enum != BackgroundMode.CUSTOM_PORTAL:
                     self.background_mode = bg_enum.label
-            except ValueError:
-                pass
         if "effect_mode" in cfg:
-            try:
+            with suppress(ValueError):
                 self.effect_mode = EffectMode.parse(str(cfg["effect_mode"])).label
-            except ValueError:
-                pass
         if "text_prompt" in cfg and str(cfg["text_prompt"]).strip():
             self.text_prompt = str(cfg["text_prompt"]).strip()
         if "depth_cutoff" in cfg:

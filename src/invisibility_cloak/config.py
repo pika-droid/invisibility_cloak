@@ -1,8 +1,9 @@
 """Configuration models, mode enums, and atomic JSON persistence."""
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import asdict, dataclass, is_dataclass
-from enum import Enum
+from enum import Enum, StrEnum
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import tempfile
 from typing import Any, Self
 
 
-class _LabeledModeEnum(str, Enum):
+class _LabeledModeEnum(StrEnum):
     """String-backed Enum carrying a human-readable UI label."""
 
     label: str
@@ -154,7 +155,7 @@ def save_config(path: Path | str, data: dict[str, Any] | StudioConfig) -> None:
     """Atomically save UI/calibration settings to a JSON file."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    raw = asdict(data) if is_dataclass(data) and not isinstance(data, type) else dict(data)
+    raw = asdict(data) if isinstance(data, StudioConfig) else dict(data)
     serializable: dict[str, Any] = {}
     for key, val in raw.items():
         if isinstance(val, Enum):
@@ -182,10 +183,8 @@ def save_config(path: Path | str, data: dict[str, Any] | StudioConfig) -> None:
         os.replace(tmp_path, target)
     except Exception:
         if tmp_path is not None:
-            try:
+            with suppress(OSError):
                 Path(tmp_path).unlink(missing_ok=True)
-            except OSError:
-                pass
         raise
 
 
