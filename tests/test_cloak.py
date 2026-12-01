@@ -233,18 +233,16 @@ class AppTests(unittest.TestCase):
 
     def test_save_load_bg_and_record_flags(self):
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
-            bg_path = Path(tmp) / "room.png"
+            tmp_path = Path(tmp)
+            bg_path = tmp_path / "room.png"
+            rec_out = tmp_path / "classic_rec.mp4"
             camera, frame, show, destroy, keys = self.setup_app(stack)
-            before_mp4s = set(Path(".").glob("cloak_*.mp4"))
             keys.side_effect = [ord("r"), ord("r"), ord("q")]
-            writer = stack.enter_context(patch.object(cv2, "VideoWriter")).return_value
-            writer.isOpened.return_value = True
+            stack.enter_context(patch.object(app, "make_export_path", return_value=rec_out))
             self.assertEqual(app.run(["--classic", "--countdown", "0", "--samples", "1", "--save-bg", str(bg_path)]), 0)
             self.assertTrue(bg_path.exists())
-            self.assertEqual(writer.write.call_count, 1)
-            writer.release.assert_called_once()
-            for p in set(Path(".").glob("cloak_*.mp4")) - before_mp4s:
-                p.unlink(missing_ok=True)
+            self.assertTrue(rec_out.exists())
+            self.assertGreater(rec_out.stat().st_size, 500)
 
             keys.side_effect = [ord("q")]
             blend = stack.enter_context(patch.object(app, "composite", wraps=app.composite))
@@ -253,7 +251,7 @@ class AppTests(unittest.TestCase):
             np.testing.assert_array_equal(blend.call_args.args[1], cv2.flip(frame, 1))
 
     def test_default_run_delegates_to_studio_ui(self):
-        import cloak_ui
+        import invisibility_cloak.ui as cloak_ui
         with patch.object(cloak_ui, "launch_studio", return_value=0) as launch:
             self.assertEqual(app.run([]), 0)
             launch.assert_called_once()
@@ -261,7 +259,7 @@ class AppTests(unittest.TestCase):
 
 class EffectsTests(unittest.TestCase):
     def test_largest_component_and_bg_diff_gate(self):
-        import cloak_effects as fx
+        import invisibility_cloak.effects as fx
         mask = np.zeros((60, 60), np.float32)
         mask[5:10, 5:10] = 1.0  # 25 px
         mask[20:50, 20:50] = 0.9  # 900 px
@@ -278,7 +276,7 @@ class EffectsTests(unittest.TestCase):
         self.assertEqual(gated[22, 22], 1.0)
 
     def test_skin_guard_exposure_shift_and_spill(self):
-        import cloak_effects as fx
+        import invisibility_cloak.effects as fx
         # Warm skin-tone patch in BGR -> YCrCb inside (133..173, 77..127)
         frame = np.full((60, 60, 3), (30, 30, 30), np.uint8)
         frame[20:40, 20:40] = (130, 155, 200)
@@ -306,7 +304,7 @@ class EffectsTests(unittest.TestCase):
         self.assertLess(hsv_new, hsv_orig)
 
     def test_apply_effect_modes_and_invalid(self):
-        import cloak_effects as fx
+        import invisibility_cloak.effects as fx
         frame = np.full((40, 40, 3), (20, 20, 20), np.uint8)
         bg = np.full((40, 40, 3), (200, 100, 50), np.uint8)
         alpha = np.zeros((40, 40), np.float32)
@@ -321,7 +319,7 @@ class EffectsTests(unittest.TestCase):
             fx.apply_effect(frame, bg, alpha, "unknown_mode")
 
     def test_paced_recorder_portal_and_config(self):
-        import cloak_effects as fx
+        import invisibility_cloak.effects as fx
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             out_mp4 = tmp_path / "out.mp4"
@@ -361,52 +359,53 @@ class EffectsTests(unittest.TestCase):
 class MLTests(unittest.TestCase):
     def test_registry_lazy_loading_success_and_error(self):
         import time
-        import cloak_ml as ml
-        reg = ml.MLRegistry()
-        self.assertIn(reg.device, ("cuda", "cpu"))
+        import invisibility_cloak.ml as ml
+        with tempfile.TemporaryDirectory() as tmp:
+            reg = ml.MLRegistry(log_dir=Path(tmp))
+            self.assertIn(reg.device, ("cuda", "cpu"))
 
-        calls = 0
+            calls = 0
 
-        def ok_factory(dev):
-            nonlocal calls
-            calls += 1
-            return {"dev": dev}
+            def ok_factory(dev):
+                nonlocal calls
+                calls += 1
+                return {"dev": dev}
 
-        self.assertIsNone(reg.get_or_load_async("ok", ok_factory, "OkTest"))
-        for _ in range(50):
-            if not reg.is_loading("ok"):
-                break
-            time.sleep(0.01)
-        loaded = reg.get_or_load_async("ok", ok_factory, "OkTest")
-        self.assertIsNotNone(loaded)
-        self.assertEqual(calls, 1)
+            self.assertIsNone(reg.get_or_load_async("ok", ok_factory, "OkTest"))
+            for _ in range(50):
+                if not reg.is_loading("ok"):
+                    break
+                time.sleep(0.01)
+            loaded = reg.get_or_load_async("ok", ok_factory, "OkTest")
+            self.assertIsNotNone(loaded)
+            self.assertEqual(calls, 1)
 
-        err_model = reg.get_or_load_async("fail", lambda _d: (_ for _ in ()).throw(RuntimeError("boom")), "FailTest")
-        self.assertIsNone(err_model)
-        for _ in range(50):
-            if not reg.is_loading("fail"):
-                break
-            time.sleep(0.01)
-        self.assertIn("boom", reg.get_error("fail") or "")
+            err_model = reg.get_or_load_async("fail", lambda _d: (_ for _ in ()).throw(RuntimeError("boom")), "FailTest")
+            self.assertIsNone(err_model)
+            for _ in range(50):
+                if not reg.is_loading("fail"):
+                    break
+                time.sleep(0.01)
+            self.assertIn("boom", reg.get_error("fail") or "")
 
-        # Verify retry after cooldown
-        import os
-        self.assertEqual(os.environ.get("HF_DEACTIVATE_ASYNC_LOAD"), "1")
-        retry_reg = ml.MLRegistry(retry_cooldown=0.0)
-        retry_reg.get_or_load_async("r", lambda _d: (_ for _ in ()).throw(RuntimeError("tmp")), "Retry")
-        for _ in range(50):
-            if not retry_reg.is_loading("r"):
-                break
-            time.sleep(0.01)
-        self.assertIsNone(retry_reg.get_or_load_async("r", ok_factory, "Retry"))
-        for _ in range(50):
-            if not retry_reg.is_loading("r"):
-                break
-            time.sleep(0.01)
-        self.assertIsNotNone(retry_reg.get_or_load_async("r", ok_factory, "Retry"))
+            # Verify retry after cooldown
+            import os
+            self.assertEqual(os.environ.get("HF_DEACTIVATE_ASYNC_LOAD"), "1")
+            retry_reg = ml.MLRegistry(retry_cooldown=0.0, log_dir=Path(tmp))
+            retry_reg.get_or_load_async("r", lambda _d: (_ for _ in ()).throw(RuntimeError("tmp")), "Retry")
+            for _ in range(50):
+                if not retry_reg.is_loading("r"):
+                    break
+                time.sleep(0.01)
+            self.assertIsNone(retry_reg.get_or_load_async("r", ok_factory, "Retry"))
+            for _ in range(50):
+                if not retry_reg.is_loading("r"):
+                    break
+                time.sleep(0.01)
+            self.assertIsNotNone(retry_reg.get_or_load_async("r", ok_factory, "Retry"))
 
     def test_gesture_hold_cooldown_and_landmarks(self):
-        import cloak_ml as ml
+        import invisibility_cloak.ml as ml
         ctrl = ml.GestureController(cooldown=3.0)
         self.assertIsNone(ctrl.update_gesture("snapshot", 0.0))
         self.assertIsNone(ctrl.update_gesture("snapshot", 0.4))
@@ -436,7 +435,7 @@ class MLTests(unittest.TestCase):
 
     def test_sam_text_depth_and_lama_mocked(self):
         import types
-        import cloak_ml as ml
+        import invisibility_cloak.ml as ml
 
         fake_mask = np.zeros((20, 20), np.float32)
         fake_mask[5:15, 5:15] = 1.0
@@ -507,10 +506,10 @@ class MLTests(unittest.TestCase):
 
 class StudioControllerTests(unittest.TestCase):
     def test_studio_modes_toggles_and_click_calibration(self):
-        import cloak_ui
+        import invisibility_cloak.ui as cloak_ui
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            ctrl = cloak_ui.StudioController(app, config_path=tmp_path / "cfg.json")
+            ctrl = cloak_ui.StudioController(app, config_path=tmp_path / "cfg.json", log_dir=tmp_path / "logs")
             bg = np.full((60, 80, 3), (120, 60, 30), np.uint8)
             ctrl.capture.background = bg
             frame = bg.copy()
@@ -532,7 +531,7 @@ class StudioControllerTests(unittest.TestCase):
             self.assertEqual(ctrl.detection_mode, "Color: Custom (Click Cloth)")
             ctrl.save_current_config()
 
-            ctrl2 = cloak_ui.StudioController(app, config_path=tmp_path / "cfg.json")
+            ctrl2 = cloak_ui.StudioController(app, config_path=tmp_path / "cfg.json", log_dir=tmp_path / "logs")
             self.assertTrue(ctrl2.single_cloak)
             self.assertTrue(ctrl2.bg_diff_gate)
 
@@ -553,9 +552,9 @@ class StudioControllerTests(unittest.TestCase):
 
     def test_studio_controller_thread_safety(self):
         import threading
-        import cloak_ui
+        import invisibility_cloak.ui as cloak_ui
         with tempfile.TemporaryDirectory() as tmp:
-            ctrl = cloak_ui.StudioController(app, config_path=Path(tmp) / "cfg.json")
+            ctrl = cloak_ui.StudioController(app, config_path=Path(tmp) / "cfg.json", log_dir=Path(tmp) / "logs")
             frame = np.full((60, 80, 3), (0, 0, 220), np.uint8)
             ctrl.capture.background = np.full((60, 80, 3), (80, 80, 80), np.uint8)
             errors = []
@@ -577,8 +576,8 @@ class StudioControllerTests(unittest.TestCase):
             self.assertEqual(errors, [])
 
     def test_sam_queued_click_and_crash_logs(self):
-        import cloak_logs
-        import cloak_ui
+        import invisibility_cloak.logging_utils as cloak_logs
+        import invisibility_cloak.ui as cloak_ui
         with tempfile.TemporaryDirectory() as tmp:
             log_dir = Path(tmp) / "logs"
             try:
@@ -590,7 +589,7 @@ class StudioControllerTests(unittest.TestCase):
             self.assertIn("ValueError: sam test error", text)
             self.assertIn("unit-test", text)
 
-            ctrl = cloak_ui.StudioController(app, config_path=Path(tmp) / "cfg.json")
+            ctrl = cloak_ui.StudioController(app, config_path=Path(tmp) / "cfg.json", log_dir=log_dir)
             ctrl.detection_mode = "ML: Click Any Cloth (SAM 2)"
             frame = np.zeros((60, 80, 3), np.uint8)
 
@@ -615,12 +614,222 @@ class StudioControllerTests(unittest.TestCase):
             self.assertIsNone(ctrl._pending_sam_point)
             self.assertEqual(alpha.shape, (60, 80))
 
-            import cloak_ml as ml
-            sync_reg = ml.MLRegistry(retry_cooldown=0.0)
+            import invisibility_cloak.ml as ml
+            sync_reg = ml.MLRegistry(retry_cooldown=0.0, log_dir=log_dir)
             self.assertIsNone(sync_reg.get_or_load("bad", lambda _d: (_ for _ in ()).throw(RuntimeError("sync fail")), "Bad"))
             self.assertIn("sync fail", sync_reg.get_error("bad") or "")
             self.assertEqual(sync_reg.get_or_load("bad", lambda d: {"d": d}, "Bad")["d"], sync_reg.device)
             ctrl.close()
+
+
+class RefactorAndEdgeCaseTests(unittest.TestCase):
+    def test_enum_config_serialization_and_cli_color_override(self):
+        import invisibility_cloak.cli as cli
+        import invisibility_cloak.config as cfg
+        import invisibility_cloak.ui as cloak_ui
+
+        self.assertEqual(cfg.DetectionMode.parse("Color: Green Screen"), cfg.DetectionMode.COLOR_GREEN)
+        self.assertEqual(cfg.DetectionMode.parse("color_blue"), cfg.DetectionMode.COLOR_BLUE)
+        self.assertEqual(cfg.EffectMode.parse("edge glow"), cfg.EffectMode.EDGE_GLOW)
+        with self.assertRaises(ValueError):
+            cfg.DetectionMode.parse("does_not_exist")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "cfg.json"
+            cfg.save_config(cfg_path, {"color_key": app.PRESETS["green"], "min_sat": 115, "min_val": 42})
+
+            # Without explicit --color, saved green config wins.
+            args_default = cli.parse_args([])
+            ctrl_saved = cloak_ui.StudioController(app, args=args_default, config_path=cfg_path, log_dir=Path(tmp) / "logs")
+            self.assertEqual(ctrl_saved.detection_mode, "Color: Green Screen")
+            self.assertEqual(ctrl_saved.min_sat, 115)
+
+            # With explicit --color blue, CLI overrides saved green config.
+            args_blue = cli.parse_args(["--color", "blue", "--shadow-boost"])
+            ctrl_cli = cloak_ui.StudioController(app, args=args_blue, config_path=cfg_path, log_dir=Path(tmp) / "logs")
+            self.assertEqual(ctrl_cli.detection_mode, "Color: Blue Screen")
+            self.assertEqual(ctrl_cli.color_key.name, "blue")
+            self.assertTrue(ctrl_cli.shadow_boost)
+
+    def test_alpha_smoother_preserves_float32_and_empty_composite_fast_path(self):
+        smoother = app.AlphaSmoother(blend=0.65)
+        a1 = np.ones((8, 8), dtype=np.float32)
+        a2 = np.full((8, 8), 0.25, dtype=np.float32)
+        out1 = smoother.update(a1)
+        out2 = smoother.update(a2)
+        self.assertEqual(out1.dtype, np.float32)
+        self.assertEqual(out2.dtype, np.float32)
+
+        frame = np.full((8, 8, 3), 42, dtype=np.uint8)
+        bg = np.full((8, 8, 3), 200, dtype=np.uint8)
+        comp = app.composite(frame, bg, np.zeros((8, 8), dtype=np.float32))
+        np.testing.assert_array_equal(comp, frame)
+
+    def test_mask_refinement_order_and_nonblocking_controller(self):
+        import threading
+        import time
+        import invisibility_cloak.ui as cloak_ui
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            ctrl = cloak_ui.StudioController(
+                app,
+                config_path=tmp_path / "cfg.json",
+                export_dir=tmp_path / "exports",
+                log_dir=tmp_path / "logs",
+            )
+            bg = np.full((80, 80, 3), (80, 80, 80), dtype=np.uint8)
+            ctrl.capture.background = bg
+            frame = bg.copy()
+            # Larger static red region matching background (should be removed by bg_diff_gate BEFORE single_cloak)
+            bg[5:45, 5:45] = (0, 0, 220)
+            frame[5:45, 5:45] = (0, 0, 220)
+            # Smaller moving red cloak that differs from background
+            frame[55:75, 55:75] = (0, 0, 220)
+
+            ctrl.single_cloak = True
+            ctrl.bg_diff_gate = True
+            ctrl.use_smooth = False
+            _, alpha = ctrl.process_frame(frame, now=1.0)
+            self.assertEqual(float(alpha[20, 20]), 0.0)
+            self.assertGreater(float(alpha[65, 65]), 0.9)
+
+            # Unique snapshot paths in exports/
+            p1 = ctrl.save_snapshot(frame, now=1.0)
+            p2 = ctrl.save_snapshot(frame, now=1.0)
+            self.assertIsNotNone(p1)
+            self.assertIsNotNone(p2)
+            self.assertNotEqual(p1, p2)
+            self.assertEqual(p1.parent, tmp_path / "exports")
+
+            # Lock-free frame processing: slow ML load does not block UI setters/snapshots
+            entered = threading.Event()
+            release = threading.Event()
+
+            class SlowSeg:
+                def segment(self, f):
+                    entered.set()
+                    release.wait(timeout=2.0)
+                    return np.zeros(f.shape[:2], dtype=np.float32)
+
+            ctrl.set_detection_mode("ML: Person Removal (MediaPipe)")
+            with patch.object(ctrl.ml_registry, "get_or_load", return_value=SlowSeg()):
+                t = threading.Thread(target=lambda: ctrl.process_frame(frame, now=2.0))
+                t.start()
+                self.assertTrue(entered.wait(timeout=1.0))
+                t0 = time.perf_counter()
+                ctrl.set_effect_mode("Predator Shimmer")
+                snap = ctrl.get_status_snapshot()
+                elapsed = time.perf_counter() - t0
+                release.set()
+                t.join(timeout=2.0)
+            self.assertLess(elapsed, 0.25)
+            self.assertEqual(snap["effect_mode"], "Predator Shimmer")
+            ctrl.close()
+
+    def test_studio_app_map_canvas_to_frame_split_and_letterbox(self):
+        import invisibility_cloak.ui.app as app_mod
+
+        class FakeCanvas:
+            def winfo_width(self):
+                return 200
+
+            def winfo_height(self):
+                return 100
+
+        fake_app = object.__new__(app_mod.StudioApp)
+        fake_app.canvas = FakeCanvas()
+        fake_app.display_state = {"render_w": 160, "render_h": 80, "split": True}
+        # Letterbox offsets: x_off = 20, y_off = 10; eff_w = 80
+        self.assertIsNone(fake_app._map_canvas_to_frame(5, 50, (120, 160, 3)))
+        self.assertEqual(fake_app._map_canvas_to_frame(20, 10, (120, 160, 3)), (0, 0))
+        # Right half of split view maps back into [0..rw)
+        self.assertEqual(fake_app._map_canvas_to_frame(140, 50, (120, 160, 3)), (80, 60))
+
+    def test_ml_wrappers_portal_loop_and_recorder_context(self):
+        import logging
+        import types
+        import invisibility_cloak.effects as fx
+        import invisibility_cloak.logging_utils as logs
+        import invisibility_cloak.ml as ml
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+
+            # logging_utils rebinding & uninstall_crash_hooks
+            l1 = logs.setup_logging(tmp_path / "l1")
+            l1.info("msg1")
+            l2 = logs.setup_logging(tmp_path / "l2")
+            l2.info("msg2")
+            logs.install_crash_hooks(tmp_path / "l2")
+            logs.uninstall_crash_hooks()
+            self.assertTrue((tmp_path / "l1" / "cloak.log").exists())
+            self.assertTrue((tmp_path / "l2" / "cloak.log").exists())
+            # Close handler so TemporaryDirectory can clean up on Windows
+            for h in list(l2.handlers):
+                l2.removeHandler(h)
+                h.close()
+
+            # PacedVideoRecorder fallback logging + context manager
+            with patch.object(fx, "_FfmpegWriter", side_effect=RuntimeError("no ffmpeg")), \
+                 patch.object(cv2, "VideoWriter") as vw:
+                vw.return_value.isOpened.return_value = True
+                with self.assertLogs("cloak.effects", level=logging.WARNING):
+                    with fx.PacedVideoRecorder(tmp_path / "ctx.mp4", 64, 48, fps=30.0) as rec:
+                        rec.write(np.zeros((48, 64, 3), dtype=np.uint8), now=0.0)
+                        rec.write(np.zeros((48, 64, 3), dtype=np.uint8), now=2.0)  # triggers stall cap
+                vw.return_value.release.assert_called_once()
+
+            # PortalSource video wraparound
+            vid_path = tmp_path / "loop.avi"
+            vw_real = cv2.VideoWriter(str(vid_path), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (32, 24))
+            vw_real.write(np.full((24, 32, 3), (10, 20, 30), dtype=np.uint8))
+            vw_real.release()
+            with fx.PortalSource(vid_path) as portal:
+                f1 = portal.read_frame(32, 24)
+                f2 = portal.read_frame(32, 24)
+                self.assertEqual(f1.shape, (24, 32, 3))
+                self.assertEqual(f2.shape, (24, 32, 3))
+
+        # LamaInpainter returns frame when < 16 foreground pixels
+        lama = object.__new__(ml.LamaInpainter)
+        lama._cached_bg = np.full((20, 20, 3), 99, dtype=np.uint8)
+        lama._last_mask = None
+        lama._frame_counter = 0
+        raw_frame = np.full((20, 20, 3), 12, dtype=np.uint8)
+        out_lama = lama.inpaint(raw_frame, np.zeros((20, 20), dtype=np.float32))
+        np.testing.assert_array_equal(out_lama, raw_frame)
+
+        # TextPromptSegmenter GrabCut fallback
+        class FakeBoxes:
+            xyxy = type("T", (), {"detach": lambda self: self, "cpu": lambda self: self, "numpy": lambda self: np.array([[2.0, 2.0, 30.0, 30.0]])})()
+
+            def __len__(self):
+                return 1
+
+        class FakeYOLO:
+            def __init__(self, _n):
+                pass
+
+            def to(self, _d):
+                return self
+
+            def set_classes(self, _c):
+                pass
+
+            def predict(self, _f, **_kw):
+                return [types.SimpleNamespace(boxes=FakeBoxes(), masks=None)]
+
+        with patch.dict("sys.modules", {"ultralytics": types.SimpleNamespace(YOLOWorld=FakeYOLO)}):
+            tp = ml.TextPromptSegmenter(device="cpu")
+            seg = tp.segment(np.full((40, 40, 3), 100, dtype=np.uint8))
+            self.assertEqual(seg.shape, (40, 40))
+
+        # Key-aware spill suppression leaves unrelated hues intact
+        blue_band = np.full((20, 20, 3), (255, 0, 0), dtype=np.uint8)
+        band_alpha = np.full((20, 20), 0.5, dtype=np.float32)
+        untouched = fx.suppress_spill(blue_band, band_alpha, key=app.PRESETS["red"])
+        np.testing.assert_array_equal(untouched, blue_band)
 
 
 if __name__ == "__main__":
