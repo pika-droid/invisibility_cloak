@@ -1,18 +1,23 @@
 """ML segmentation and depth estimation backends."""
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import Any
 
 import cv2
 import numpy as np
 
 from invisibility_cloak.core import F32Array, U8Array
-from invisibility_cloak.ml.registry import SELFIE_MODEL_URL, _ensure_cached_file, resolve_weight_path
+from invisibility_cloak.ml.registry import (
+    SELFIE_MODEL_URL,
+    _ensure_cached_file,
+    resolve_weight_path,
+)
 
 
 def _feather_mask(binary_mask: np.ndarray[Any, Any], ksize: int = 5) -> F32Array:
     alpha = (binary_mask > 0).astype(np.float32)
-    return cv2.GaussianBlur(alpha, (ksize, ksize), 0).astype(np.float32, copy=False)
+    return np.asarray(cv2.GaussianBlur(alpha, (ksize, ksize), 0), dtype=np.float32)
 
 
 def _prepare_half_res_inputs(
@@ -36,10 +41,8 @@ class SAMClickSegmenter:
 
         self.device = device
         self.model = SAM(resolve_weight_path(model_name))
-        try:
+        with suppress(Exception):
             self.model.to(device)
-        except Exception:
-            pass
         self.point: tuple[int, int] | None = None
         self.last_box: list[int] | None = None
         self._anchor_area: int | None = None
@@ -90,7 +93,9 @@ class SAMClickSegmenter:
         if area > 0:
             if self._anchor_area is None:
                 self._anchor_area = area
-            elif self.point is not None and (area > self._anchor_area * 4 or area < max(1, self._anchor_area // 6)):
+            elif self.point is not None and (
+                area > self._anchor_area * 4 or area < max(1, self._anchor_area // 6)
+            ):
                 # Severe mask drift: re-anchor on the user's clicked point next frame.
                 self.last_box = None
                 self._anchor_area = None
@@ -116,10 +121,8 @@ class TextPromptSegmenter:
 
         self.device = device
         self.model = YOLOWorld(resolve_weight_path(model_name))
-        try:
+        with suppress(Exception):
             self.model.to(device)
-        except Exception:
-            pass
         self.prompt = "blanket"
         self.model.set_classes([self.prompt])
 
@@ -143,7 +146,9 @@ class TextPromptSegmenter:
             for m in results[0].masks.data:
                 m_np = m.detach().cpu().numpy() if hasattr(m, "detach") else np.asarray(m)
                 if m_np.shape != (h, w):
-                    m_np = cv2.resize(m_np.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)
+                    m_np = cv2.resize(
+                        m_np.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR
+                    )
                 out_mask = np.maximum(out_mask, (m_np > 0.5).astype(np.uint8))
             return _feather_mask(out_mask, 5)
 
@@ -163,12 +168,26 @@ class TextPromptSegmenter:
             bgd = np.zeros((1, 65), dtype=np.float64)
             fgd = np.zeros((1, 65), dtype=np.float64)
             try:
-                cv2.grabCut(small, gc_mask, (rx1, ry1, rx2 - rx1, ry2 - ry1), bgd, fgd, 2, cv2.GC_INIT_WITH_RECT)
-                fg = np.where((gc_mask == cv2.GC_FGD) | (gc_mask == cv2.GC_PR_FGD), np.uint8(1), np.uint8(0))
+                cv2.grabCut(
+                    small,
+                    gc_mask,
+                    (rx1, ry1, rx2 - rx1, ry2 - ry1),
+                    bgd,
+                    fgd,
+                    2,
+                    cv2.GC_INIT_WITH_RECT,
+                )
+                fg = np.where(
+                    (gc_mask == cv2.GC_FGD) | (gc_mask == cv2.GC_PR_FGD),
+                    np.uint8(1),
+                    np.uint8(0),
+                )
                 small_mask = np.maximum(small_mask, fg)
             except cv2.error:
                 small_mask[ry1:ry2, rx1:rx2] = 1
-        out_mask_f = cv2.resize(small_mask.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)
+        out_mask_f = cv2.resize(
+            small_mask.astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR
+        )
         return _feather_mask(out_mask_f > 0.5, 5)
 
 
@@ -201,14 +220,17 @@ class PersonSegmenter:
             if res.segmentation_mask is None:
                 return np.zeros(frame.shape[:2], dtype=np.float32)
             mask = np.clip(res.segmentation_mask.astype(np.float32), 0.0, 1.0)
-            return cv2.GaussianBlur(mask, (5, 5), 0).astype(np.float32, copy=False)
+            return np.asarray(cv2.GaussianBlur(mask, (5, 5), 0), dtype=np.float32)
 
         mp_img = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb)
         res = self._seg.segment(mp_img)
         if not res.confidence_masks:
             return np.zeros(frame.shape[:2], dtype=np.float32)
         raw = np.squeeze(res.confidence_masks[-1].numpy_view()).astype(np.float32)
-        return cv2.GaussianBlur(np.clip(raw, 0.0, 1.0), (5, 5), 0).astype(np.float32, copy=False)
+        return np.asarray(
+            cv2.GaussianBlur(np.clip(raw, 0.0, 1.0), (5, 5), 0),
+            dtype=np.float32,
+        )
 
     def close(self) -> None:
         if hasattr(self, "_seg") and self._seg is not None:
@@ -223,7 +245,11 @@ class ClothingSegmenter:
 
     CLOTH_LABELS = (4, 5, 6, 7, 8, 17)
 
-    def __init__(self, device: str = "cpu", model_id: str = "mattmdjaga/segformer_b2_clothes") -> None:
+    def __init__(
+        self,
+        device: str = "cpu",
+        model_id: str = "mattmdjaga/segformer_b2_clothes",
+    ) -> None:
         import torch
         from transformers import AutoImageProcessor, AutoModelForSemanticSegmentation
 

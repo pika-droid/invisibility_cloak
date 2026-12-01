@@ -131,9 +131,12 @@ def cloth_alpha(
     area_thresh = max(1, min_area // 4) if (scaled and min_area > 0) else min_area
     mask = _filter_small_components(mask, area_thresh)
     alpha = mask.astype(np.float32) / np.float32(255.0)
-    alpha = cv2.GaussianBlur(alpha, (5, 5), 0).astype(np.float32, copy=False)
+    alpha = np.asarray(cv2.GaussianBlur(alpha, (5, 5), 0), dtype=np.float32)
     if scaled:
-        alpha = cv2.resize(alpha, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32, copy=False)
+        alpha = np.asarray(
+            cv2.resize(alpha, (w, h), interpolation=cv2.INTER_LINEAR),
+            dtype=np.float32,
+        )
     return alpha
 
 
@@ -149,20 +152,20 @@ class AlphaSmoother:
 
     def update(self, alpha: F32Array) -> F32Array:
         alpha_f32 = alpha.astype(np.float32, copy=False)
-        if (
-            self.previous is None
-            or self.previous.shape != alpha_f32.shape
-            or float(self.previous.max()) == 0.0
-        ):
+        prev = self.previous
+        if prev is None or prev.shape != alpha_f32.shape or float(prev.max()) == 0.0:
             self.previous = alpha_f32.copy()
             return alpha_f32
-        smoothed = cv2.addWeighted(
-            alpha_f32,
-            self.blend,
-            self.previous,
-            1.0 - self.blend,
-            0.0,
-        ).astype(np.float32, copy=False)
+        smoothed = np.asarray(
+            cv2.addWeighted(
+                alpha_f32,
+                self.blend,
+                prev,
+                1.0 - self.blend,
+                0.0,
+            ),
+            dtype=np.float32,
+        )
         self.previous = smoothed
         return smoothed
 
@@ -283,7 +286,9 @@ def camera_help(index: int, platform: str | None = None) -> str:
             "On Windows, enable Camera access in "
             "Settings > Privacy & security > Camera and allow desktop apps."
         )
-    return base + "On Linux, check /dev/video* permissions and ensure your user is in the video group."
+    return base + (
+        "On Linux, check /dev/video* permissions and ensure your user is in the video group."
+    )
 
 
 def open_camera(index: int, width: int, height: int) -> cv2.VideoCapture:
@@ -314,7 +319,10 @@ class FpsMeter:
             self._previous = t
             return self.fps
         current = 1.0 / max(t - self._previous, 1e-6)
-        self.fps = current if self.fps == 0.0 else self._smoothing * self.fps + (1.0 - self._smoothing) * current
+        if self.fps == 0.0:
+            self.fps = current
+        else:
+            self.fps = self._smoothing * self.fps + (1.0 - self._smoothing) * current
         self._previous = t
         return self.fps
 

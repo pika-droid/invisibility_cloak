@@ -36,6 +36,9 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+
 [tool.mypy]
 python_version = "3.11"
 strict = false

@@ -831,6 +831,45 @@ class RefactorAndEdgeCaseTests(unittest.TestCase):
         untouched = fx.suppress_spill(blue_band, band_alpha, key=app.PRESETS["red"])
         np.testing.assert_array_equal(untouched, blue_band)
 
+    def test_alpha_smoother_concurrent_reset_and_no_bg_copy(self):
+        import threading
+        import invisibility_cloak.ui as cloak_ui
+
+        smoother = app.AlphaSmoother(blend=0.65)
+        a = np.ones((16, 16), dtype=np.float32)
+        errors: list[Exception] = []
+        stop = threading.Event()
+
+        def updater():
+            try:
+                while not stop.is_set():
+                    out = smoother.update(a)
+                    self.assertEqual(out.dtype, np.float32)
+            except Exception as exc:
+                errors.append(exc)
+
+        t = threading.Thread(target=updater)
+        t.start()
+        for _ in range(200):
+            smoother.reset()
+        stop.set()
+        t.join(timeout=2.0)
+        self.assertEqual(errors, [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            ctrl = cloak_ui.StudioController(
+                app,
+                config_path=tmp_path / "cfg.json",
+                export_dir=tmp_path / "exports",
+                log_dir=tmp_path / "logs",
+            )
+            frame = np.full((20, 20, 3), (40, 50, 60), dtype=np.uint8)
+            out, _ = ctrl.process_frame(frame, now=1.0)
+            np.testing.assert_array_equal(out, frame)
+            self.assertIsNot(out, frame)
+            ctrl.close()
+
 
 if __name__ == "__main__":
     unittest.main()

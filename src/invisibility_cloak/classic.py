@@ -92,7 +92,11 @@ def run_classic(args: Any, core: Any = core_mod) -> int:
             if not ok or original is None:
                 raise RuntimeError(core.camera_help(args.camera))
             original_u8 = fx.fit_hd(np.asarray(original, dtype=np.uint8))
-            frame = original_u8 if args.no_mirror else cv2.flip(original_u8, 1).astype(np.uint8, copy=False)
+            frame = (
+                original_u8
+                if args.no_mirror
+                else cv2.flip(original_u8, 1).astype(np.uint8, copy=False)
+            )
             latest_frame = frame
             now = time.perf_counter()
             if first_frame:

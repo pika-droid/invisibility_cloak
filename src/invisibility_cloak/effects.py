@@ -29,10 +29,13 @@ def fit_hd(frame: U8Array, max_w: int = 1280, max_h: int = 720) -> U8Array:
     ratio = min(1.0, max_w / w, max_h / h)
     if ratio >= 1.0:
         return frame
-    return cv2.resize(
-        frame,
-        (max(1, round(w * ratio)), max(1, round(h * ratio))),
-    ).astype(np.uint8, copy=False)
+    return np.asarray(
+        cv2.resize(
+            frame,
+            (max(1, round(w * ratio)), max(1, round(h * ratio))),
+        ),
+        dtype=np.uint8,
+    )
 
 
 def largest_component_mask(mask: NDArray[Any], min_area: int = 0) -> NDArray[Any]:
@@ -75,7 +78,7 @@ def skin_exclusion_mask(frame: U8Array) -> U8Array:
     skin = cv2.inRange(ycrcb, (60, 133, 77), (255, 173, 127))
     skin = cv2.morphologyEx(skin, cv2.MORPH_OPEN, _SKIN_KERNEL_5)
     skin = cv2.morphologyEx(skin, cv2.MORPH_CLOSE, _SKIN_KERNEL_5)
-    return skin.astype(np.uint8, copy=False)
+    return np.asarray(skin, dtype=np.uint8)
 
 
 def apply_skin_guard(alpha: NDArray[Any], frame: U8Array) -> NDArray[Any]:
@@ -164,7 +167,12 @@ def suppress_spill(frame: U8Array, alpha: F32Array, key: ColorKey | None = None)
     return out
 
 
-def _effect_invisible(frame: U8Array, background: U8Array, alpha: F32Array, **_kwargs: Any) -> U8Array:
+def _effect_invisible(
+    frame: U8Array,
+    background: U8Array,
+    alpha: F32Array,
+    **_kwargs: Any,
+) -> U8Array:
     if alpha.size == 0 or float(alpha.max()) <= 1e-4:
         return frame.copy()
     x, y, bw, bh = cv2.boundingRect((alpha > 1e-4).astype(np.uint8))
@@ -234,13 +242,20 @@ def _effect_predator(
     return np.clip(frame * (np.float32(1.0) - a) + warped_bg * a, 0, 255).astype(np.uint8)
 
 
-def _effect_edge_glow(frame: U8Array, background: U8Array, alpha: F32Array, **_kwargs: Any) -> U8Array:
+def _effect_edge_glow(
+    frame: U8Array,
+    background: U8Array,
+    alpha: F32Array,
+    **_kwargs: Any,
+) -> U8Array:
     if alpha.size == 0 or float(alpha.max()) <= 1e-4:
         return frame.copy()
     a = alpha[..., None]
     base = frame * (np.float32(1.0) - a) + background * a
     binary = (alpha > 0.35).astype(np.uint8) * 255
-    edge_raw = (cv2.dilate(binary, _GLOW_KERNEL_9) - cv2.erode(binary, _GLOW_KERNEL_9)).astype(np.float32) / 255.0
+    dilated = cv2.dilate(binary, _GLOW_KERNEL_9)
+    eroded = cv2.erode(binary, _GLOW_KERNEL_9)
+    edge_raw = (dilated - eroded).astype(np.float32) / 255.0
     edge = cv2.GaussianBlur(edge_raw, (9, 9), 0)
     return np.clip(base + edge[..., None] * _GLOW_COLOR * 0.85, 0, 255).astype(np.uint8)
 
@@ -318,12 +333,16 @@ class PacedVideoRecorder:
             try:
                 self.writer = _FfmpegWriter(self.path, self.width, self.height, self.fps)
             except Exception as exc:
-                _LOGGER.warning("FFmpeg writer unavailable, falling back to mp4v: %s", exc, exc_info=True)
+                _LOGGER.warning(
+                    "FFmpeg writer unavailable, falling back to mp4v: %s",
+                    exc,
+                    exc_info=True,
+                )
                 self.writer = None
         if self.writer is None:
             cv_writer = cv2.VideoWriter(
                 str(self.path),
-                cv2.VideoWriter_fourcc(*"mp4v"),  # type: ignore[attr-defined]
+                cv2.VideoWriter_fourcc(*"mp4v"),
                 self.fps,
                 (self.width, self.height),
             )
@@ -429,8 +448,9 @@ class PortalSource:
         else:
             raise RuntimeError("PortalSource has already been released.")
         if frame.shape[1] != width or frame.shape[0] != height:
-            return cv2.resize(frame, (width, height), interpolation=cv2.INTER_LINEAR).astype(
-                np.uint8, copy=False
+            return np.asarray(
+                cv2.resize(frame, (width, height), interpolation=cv2.INTER_LINEAR),
+                dtype=np.uint8,
             )
         return frame.copy()
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import datetime
 import faulthandler
 import logging
@@ -21,7 +22,9 @@ _configured_dir: Path | None = None
 _file_handler: RotatingFileHandler | None = None
 _hooks_installed = False
 _fault_file: TextIO | None = None
-_orig_sys_excepthook: Callable[[type[BaseException], BaseException, TracebackType | None], object] | None = None
+_orig_sys_excepthook: (
+    Callable[[type[BaseException], BaseException, TracebackType | None], object] | None
+) = None
 _orig_thread_excepthook: Callable[[threading.ExceptHookArgs], object] | None = None
 
 
@@ -40,10 +43,8 @@ def setup_logging(log_dir: Path | str = LOG_DIR, level: int = logging.INFO) -> l
 
         if _file_handler is not None:
             logger.removeHandler(_file_handler)
-            try:
+            with suppress(OSError):
                 _file_handler.close()
-            except OSError:
-                pass
             _file_handler = None
 
         fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(threadName)s %(name)s: %(message)s")
@@ -135,7 +136,11 @@ def install_crash_hooks(log_dir: Path | str = LOG_DIR) -> logging.Logger:
         def _thread_hook(args: threading.ExceptHookArgs) -> None:
             if issubclass(args.exc_type, SystemExit):
                 return
-            exc_val = args.exc_value if args.exc_value is not None else RuntimeError("Unknown thread error")
+            exc_val = (
+                args.exc_value
+                if args.exc_value is not None
+                else RuntimeError("Unknown thread error")
+            )
             tname = args.thread.name if args.thread is not None else "unknown"
             write_crash_report(f"threading.excepthook ({tname})", exc_val, target_dir)
 
@@ -143,7 +148,11 @@ def install_crash_hooks(log_dir: Path | str = LOG_DIR) -> logging.Logger:
         threading.excepthook = _thread_hook
         _hooks_installed = True
 
-    logger.info("Logging and crash hooks initialized (Python %s on %s)", sys.version.split()[0], sys.platform)
+    logger.info(
+        "Logging and crash hooks initialized (Python %s on %s)",
+        sys.version.split()[0],
+        sys.platform,
+    )
     return logger
 
 
@@ -158,13 +167,9 @@ def uninstall_crash_hooks() -> None:
             threading.excepthook = _orig_thread_excepthook
             _orig_thread_excepthook = None
         if _fault_file is not None:
-            try:
+            with suppress(Exception):
                 faulthandler.disable()
-            except Exception:
-                pass
-            try:
+            with suppress(OSError):
                 _fault_file.close()
-            except OSError:
-                pass
             _fault_file = None
         _hooks_installed = False

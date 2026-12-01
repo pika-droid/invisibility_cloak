@@ -361,7 +361,7 @@ class StudioController:
             self.set_notice("BACKGROUND CAPTURED", 2.0)
 
     def save_snapshot(self, frame: U8Array | None, now: float | None = None) -> Path | None:
-        """Write a PNG snapshot to ``exports/`` and update notice text; returns saved Path or None."""
+        """Write a PNG snapshot to ``exports/`` and update notice text; returns saved Path."""
         if frame is None:
             return None
         t = time.perf_counter() if now is None else float(now)
@@ -438,8 +438,15 @@ class StudioController:
             )
             if mode != DetectionMode.ML_DEPTH_COLOR:
                 return alpha
-            depth = self.ml_registry.get_or_load("depth", lambda d: ml.DepthGatedDetector(d), "Depth Anything V2")
-            return depth.gate_alpha(frame, alpha, settings.depth_cutoff) if depth is not None else alpha
+            depth = self.ml_registry.get_or_load(
+                "depth", lambda d: ml.DepthGatedDetector(d), "Depth Anything V2"
+            )
+            if depth is None:
+                return alpha
+            return np.asarray(
+                depth.gate_alpha(frame, alpha, settings.depth_cutoff),
+                dtype=np.float32,
+            )
 
         if mode == DetectionMode.ML_SAM2:
             seg = self.ml_registry.get_or_load("sam2", lambda d: ml.SAMClickSegmenter(d), "SAM 2")
@@ -457,19 +464,29 @@ class StudioController:
             return np.zeros(frame.shape[:2], dtype=np.float32) if out is None else out
 
         if mode == DetectionMode.ML_YOLOWORLD:
-            seg = self.ml_registry.get_or_load("yoloworld", lambda d: ml.TextPromptSegmenter(d), "YOLO-World")
+            seg = self.ml_registry.get_or_load(
+                "yoloworld", lambda d: ml.TextPromptSegmenter(d), "YOLO-World"
+            )
             if seg is None:
                 return np.zeros(frame.shape[:2], dtype=np.float32)
             seg.set_prompt(settings.text_prompt)
             return np.asarray(seg.segment(frame), dtype=np.float32)
 
         if mode == DetectionMode.ML_PERSON:
-            seg = self.ml_registry.get_or_load("person", lambda _d: ml.PersonSegmenter(), "MediaPipe Person")
-            return np.zeros(frame.shape[:2], dtype=np.float32) if seg is None else np.asarray(seg.segment(frame), dtype=np.float32)
+            seg = self.ml_registry.get_or_load(
+                "person", lambda _d: ml.PersonSegmenter(), "MediaPipe Person"
+            )
+            if seg is None:
+                return np.zeros(frame.shape[:2], dtype=np.float32)
+            return np.asarray(seg.segment(frame), dtype=np.float32)
 
         if mode == DetectionMode.ML_CLOTHES:
-            seg = self.ml_registry.get_or_load("clothes", lambda d: ml.ClothingSegmenter(d), "SegFormer Clothes")
-            return np.zeros(frame.shape[:2], dtype=np.float32) if seg is None else np.asarray(seg.segment(frame), dtype=np.float32)
+            seg = self.ml_registry.get_or_load(
+                "clothes", lambda d: ml.ClothingSegmenter(d), "SegFormer Clothes"
+            )
+            if seg is None:
+                return np.zeros(frame.shape[:2], dtype=np.float32)
+            return np.asarray(seg.segment(frame), dtype=np.float32)
 
         return np.zeros(frame.shape[:2], dtype=np.float32)
 
@@ -489,7 +506,9 @@ class StudioController:
                     return portal.read_frame(w, h), True
 
         if bg_mode == BackgroundMode.AI_INPAINT:
-            lama = self.ml_registry.get_or_load("lama", lambda d: ml.LamaInpainter(d), "LaMa Inpaint")
+            lama = self.ml_registry.get_or_load(
+                "lama", lambda d: ml.LamaInpainter(d), "LaMa Inpaint"
+            )
             return (None, False) if lama is None else (lama.inpaint(frame, alpha), False)
 
         with self._lock:
@@ -570,7 +589,6 @@ class StudioController:
                 alpha = self.smoother.update(alpha)
 
         shift_warn = ""
-        output = frame.copy()
         if bg is not None:
             if not is_portal and (frame_idx % 15) == 0 and is_empty_room:
                 _, _, mag = fx.estimate_camera_shift(frame, bg, alpha)
@@ -593,6 +611,8 @@ class StudioController:
                 opacity=settings.ghost_opacity,
                 phase=phase,
             )
+        else:
+            output = frame.copy()
 
         with self._lock:
             self.shift_warning = shift_warn

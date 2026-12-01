@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 import time
-from typing import Any
+from typing import Any, ClassVar
 
 import cv2
 
@@ -14,7 +14,7 @@ from invisibility_cloak.ml.registry import HAND_MODEL_URL, _ensure_cached_file
 class GestureController:
     """MediaPipe Hands gesture recognizer with hold-time and cooldown debouncing."""
 
-    HOLD_SECONDS = {
+    HOLD_SECONDS: ClassVar[dict[str, float]] = {
         "snapshot": 0.6,
         "recapture": 1.0,
         "record": 0.8,

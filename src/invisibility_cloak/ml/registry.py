@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import suppress
 import logging
 import os
 from pathlib import Path
@@ -11,7 +12,8 @@ import time
 from typing import Any
 import urllib.request
 
-# transformers 5.x parallel safetensors materialization triggers a Windows access violation on Python 3.15.
+# transformers 5.x parallel safetensors materialization triggers a Windows access violation
+# on Python 3.15.
 os.environ.setdefault("HF_DEACTIVATE_ASYNC_LOAD", "1")
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
@@ -45,10 +47,8 @@ def _ensure_cached_file(filename: str, url: str) -> str:
             raise RuntimeError(f"Downloaded empty weight file from {url}")
         os.replace(tmp_path, target)
     except Exception:
-        try:
+        with suppress(OSError):
             tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise
     return str(target)
 
@@ -208,7 +208,5 @@ class MLRegistry:
         for model in models:
             close_fn = getattr(model, "close", None)
             if callable(close_fn):
-                try:
+                with suppress(Exception):
                     close_fn()
-                except Exception:
-                    pass

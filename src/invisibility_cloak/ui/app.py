@@ -1,6 +1,7 @@
 """Tkinter Studio desktop window managing capture thread and UI widgets."""
 from __future__ import annotations
 
+from contextlib import suppress
 import logging
 from pathlib import Path
 import threading
@@ -52,7 +53,9 @@ class StudioApp:
         self.root.title("Invisibility Cloak Studio")
         self.root.geometry("1220x820")
         self.root.configure(bg="#14171c")
-        self.root.report_callback_exception = self._report_tk_exception  # type: ignore[method-assign]
+        self.root.report_callback_exception = (  # type: ignore[method-assign]
+            self._report_tk_exception
+        )
 
         self.stop_event = threading.Event()
         self.frame_lock = threading.Lock()
@@ -90,42 +93,69 @@ class StudioApp:
 
         ttk.Label(top, text="Detection:").pack(side=self._tk.LEFT, padx=(0, 4))
         self.det_var = self._tk.StringVar(value=self.ctrl.detection_mode)
-        det_cb = ttk.Combobox(top, textvariable=self.det_var, values=DETECTION_MODES, state="readonly", width=28)
+        det_cb = ttk.Combobox(
+            top, textvariable=self.det_var, values=DETECTION_MODES, state="readonly", width=28
+        )
         det_cb.pack(side=self._tk.LEFT, padx=(0, 10))
 
         ttk.Label(top, text="Background:").pack(side=self._tk.LEFT, padx=(0, 4))
         self.bg_var = self._tk.StringVar(value=self.ctrl.background_mode)
-        bg_cb = ttk.Combobox(top, textvariable=self.bg_var, values=BACKGROUND_MODES, state="readonly", width=28)
+        bg_cb = ttk.Combobox(
+            top, textvariable=self.bg_var, values=BACKGROUND_MODES, state="readonly", width=28
+        )
         bg_cb.pack(side=self._tk.LEFT, padx=(0, 10))
 
         ttk.Label(top, text="Effect:").pack(side=self._tk.LEFT, padx=(0, 4))
         self.eff_var = self._tk.StringVar(value=self.ctrl.effect_mode)
-        eff_cb = ttk.Combobox(top, textvariable=self.eff_var, values=EFFECT_MODES, state="readonly", width=20)
+        eff_cb = ttk.Combobox(
+            top, textvariable=self.eff_var, values=EFFECT_MODES, state="readonly", width=20
+        )
         eff_cb.pack(side=self._tk.LEFT, padx=(0, 10))
 
         self.prompt_frame = ttk.Frame(top)
         ttk.Label(self.prompt_frame, text="Prompt:").pack(side=self._tk.LEFT, padx=(0, 4))
         self.prompt_var = self._tk.StringVar(value=self.ctrl.text_prompt)
-        ttk.Entry(self.prompt_frame, textvariable=self.prompt_var, width=16).pack(side=self._tk.LEFT, padx=(0, 4))
-        ttk.Button(self.prompt_frame, text="Apply", command=self._apply_prompt).pack(side=self._tk.LEFT)
+        ttk.Entry(self.prompt_frame, textvariable=self.prompt_var, width=16).pack(
+            side=self._tk.LEFT, padx=(0, 4)
+        )
+        ttk.Button(self.prompt_frame, text="Apply", command=self._apply_prompt).pack(
+            side=self._tk.LEFT
+        )
+        if self.ctrl.detection_mode == DetectionMode.ML_YOLOWORLD.label:
+            self.prompt_frame.pack(side=self._tk.LEFT, padx=(4, 0))
 
         det_cb.bind("<<ComboboxSelected>>", self._on_det_change)
         bg_cb.bind("<<ComboboxSelected>>", self._on_bg_change)
-        eff_cb.bind("<<ComboboxSelected>>", lambda _e: self.ctrl.set_effect_mode(self.eff_var.get()))
+        eff_cb.bind(
+            "<<ComboboxSelected>>",
+            lambda _e: self.ctrl.set_effect_mode(self.eff_var.get()),
+        )
 
     def _build_action_bar(self) -> None:
         ttk = self._ttk
         actions = ttk.Frame(self.root, padding=(6, 2))
         actions.pack(fill=self._tk.X)
-        ttk.Button(actions, text="Capture BG", command=lambda: self.ctrl.start_recapture()).pack(side=self._tk.LEFT, padx=2)
+        ttk.Button(
+            actions, text="Capture BG", command=lambda: self.ctrl.start_recapture()
+        ).pack(side=self._tk.LEFT, padx=2)
         ttk.Button(actions, text="Skip", command=self._skip_cmd).pack(side=self._tk.LEFT, padx=2)
-        ttk.Button(actions, text="Load Portal/BG", command=self._pick_portal).pack(side=self._tk.LEFT, padx=2)
-        ttk.Button(actions, text="Save BG", command=self._save_bg_cmd).pack(side=self._tk.LEFT, padx=2)
-        ttk.Button(actions, text="Snapshot", command=self._snapshot_cmd).pack(side=self._tk.LEFT, padx=2)
+        ttk.Button(
+            actions, text="Load Portal/BG", command=self._pick_portal
+        ).pack(side=self._tk.LEFT, padx=2)
+        ttk.Button(actions, text="Save BG", command=self._save_bg_cmd).pack(
+            side=self._tk.LEFT, padx=2
+        )
+        ttk.Button(actions, text="Snapshot", command=self._snapshot_cmd).pack(
+            side=self._tk.LEFT, padx=2
+        )
         self.rec_btn = ttk.Button(actions, text="Record", command=self._record_cmd)
         self.rec_btn.pack(side=self._tk.LEFT, padx=2)
-        ttk.Button(actions, text="Save Config", command=self.ctrl.save_current_config).pack(side=self._tk.LEFT, padx=2)
-        ttk.Button(actions, text="Reset Color", command=self._reset_color_cmd).pack(side=self._tk.LEFT, padx=2)
+        ttk.Button(
+            actions, text="Save Config", command=self.ctrl.save_current_config
+        ).pack(side=self._tk.LEFT, padx=2)
+        ttk.Button(
+            actions, text="Reset Color", command=self._reset_color_cmd
+        ).pack(side=self._tk.LEFT, padx=2)
 
     def _build_toggles(self) -> None:
         toggles = self._ttk.Frame(self.root, padding=(6, 2))
@@ -157,10 +187,34 @@ class StudioApp:
         self.depth_var = self._tk.DoubleVar(value=self.ctrl.depth_cutoff)
         self.ghost_var = self._tk.DoubleVar(value=self.ctrl.ghost_opacity)
         specs = (
-            ("Min S", self.min_s_var, 0, 255, lambda v: self.ctrl.set_threshold("min_sat", int(float(v)))),
-            ("Min V", self.min_v_var, 0, 255, lambda v: self.ctrl.set_threshold("min_val", int(float(v)))),
-            ("Depth Cutoff", self.depth_var, 0.1, 1.0, lambda v: self.ctrl.set_depth_cutoff(float(v))),
-            ("Ghost Opacity", self.ghost_var, 0.1, 1.0, lambda v: self.ctrl.set_ghost_opacity(float(v))),
+            (
+                "Min S",
+                self.min_s_var,
+                0,
+                255,
+                lambda v: self.ctrl.set_threshold("min_sat", int(float(v))),
+            ),
+            (
+                "Min V",
+                self.min_v_var,
+                0,
+                255,
+                lambda v: self.ctrl.set_threshold("min_val", int(float(v))),
+            ),
+            (
+                "Depth Cutoff",
+                self.depth_var,
+                0.1,
+                1.0,
+                lambda v: self.ctrl.set_depth_cutoff(float(v)),
+            ),
+            (
+                "Ghost Opacity",
+                self.ghost_var,
+                0.1,
+                1.0,
+                lambda v: self.ctrl.set_ghost_opacity(float(v)),
+            ),
         )
         for label, var, lo, hi, setter in specs:
             self._ttk.Label(sliders, text=label).pack(side=self._tk.LEFT, padx=(6, 2))
@@ -202,16 +256,22 @@ class StudioApp:
 
     def _on_bg_change(self, _e: Any = None) -> None:
         mode = self.bg_var.get()
-        if mode == BackgroundMode.CUSTOM_PORTAL.label and self.ctrl.portal is None:
-            if not self._pick_portal():
-                self.bg_var.set(self.ctrl.background_mode)
-                return
+        if (
+            mode == BackgroundMode.CUSTOM_PORTAL.label
+            and self.ctrl.portal is None
+            and not self._pick_portal()
+        ):
+            self.bg_var.set(self.ctrl.background_mode)
+            return
         self.ctrl.set_background_mode(mode)
 
     def _pick_portal(self) -> bool:
         path = self._filedialog.askopenfilename(
             title="Select Portal Image or Video",
-            filetypes=[("Media", "*.png *.jpg *.jpeg *.bmp *.webp *.mp4 *.mov *.avi *.mkv"), ("All", "*.*")],
+            filetypes=[
+                ("Media", "*.png *.jpg *.jpeg *.bmp *.webp *.mp4 *.mov *.avi *.mkv"),
+                ("All", "*.*"),
+            ],
         )
         if not path:
             return False
@@ -228,7 +288,9 @@ class StudioApp:
         if bg is None:
             self.ctrl.set_notice("NO BACKGROUND TO SAVE", 2.0)
             return
-        path = self._filedialog.asksaveasfilename(defaultextension=".png", filetypes=[("PNG", "*.png")])
+        path = self._filedialog.asksaveasfilename(
+            defaultextension=".png", filetypes=[("PNG", "*.png")]
+        )
         if path:
             self.core.save_background(path, bg)
             self.ctrl.set_notice(f"SAVED BG: {Path(path).name}", 2.0)
@@ -298,7 +360,11 @@ class StudioApp:
                 if not ok or original is None:
                     raise RuntimeError(self.core.camera_help(self.args.camera))
                 original_u8 = fx.fit_hd(np.asarray(original, dtype=np.uint8))
-                frame = original_u8 if self.args.no_mirror else cv2.flip(original_u8, 1).astype(np.uint8, copy=False)
+                frame = (
+                    original_u8
+                    if self.args.no_mirror
+                    else cv2.flip(original_u8, 1).astype(np.uint8, copy=False)
+                )
                 now = time.perf_counter()
                 output, alpha = self.ctrl.process_frame(frame, now)
                 self.ctrl.consume_pending_actions(output, frame.shape, now=now)
@@ -315,10 +381,8 @@ class StudioApp:
             with self.frame_lock:
                 self.latest["error"] = str(exc)
         finally:
-            try:
+            with suppress(Exception):
                 self.camera.release()
-            except Exception:
-                pass
 
     def _report_tk_exception(self, _exc_type: Any, exc_value: BaseException, _exc_tb: Any) -> None:
         logging_utils.write_crash_report("Tkinter callback", exc_value)
@@ -338,7 +402,8 @@ class StudioApp:
 
         split = bool(status["show_mask"] and alpha is not None)
         if split and alpha is not None:
-            mask_bgr = cv2.cvtColor((np.clip(alpha, 0, 1) * 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+            mask_u8 = (np.clip(alpha, 0, 1) * 255).astype(np.uint8)
+            mask_bgr = cv2.cvtColor(mask_u8, cv2.COLOR_GRAY2BGR)
             view = np.hstack([out, mask_bgr])
         else:
             view = out
@@ -362,7 +427,8 @@ class StudioApp:
             seq = int(self.latest["seq"])
             has_new = seq != self._last_rendered_seq and self.latest["output"] is not None
             out = self.latest["output"].copy() if has_new else None
-            alpha = self.latest["alpha"].copy() if (has_new and self.latest["alpha"] is not None) else None
+            raw_alpha = self.latest["alpha"]
+            alpha = raw_alpha.copy() if (has_new and raw_alpha is not None) else None
             fps = float(self.latest["fps"])
 
         if err:
@@ -379,7 +445,11 @@ class StudioApp:
         if str(self.rec_btn.cget("text")) != rec_label:
             self.rec_btn.config(text=rec_label)
 
-        parts = [f"{fps:04.1f} FPS", f"Device: {status['device_label']}", f"Mode: {status['detection_mode']}"]
+        parts = [
+            f"{fps:04.1f} FPS",
+            f"Device: {status['device_label']}",
+            f"Mode: {status['detection_mode']}",
+        ]
         if status["ml_status"]:
             parts.append(status["ml_status"])
         if status["shift_warning"]:

@@ -17,22 +17,40 @@ from invisibility_cloak import logging_utils
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse CLI arguments and record which overrideable flags were explicitly passed."""
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    parser = argparse.ArgumentParser(description="Live invisibility cloak using a clean background and configurable chroma key.")
+    parser = argparse.ArgumentParser(
+        description="Live invisibility cloak using a clean background and configurable chroma key."
+    )
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument("--width", type=int, default=1280, help="requested camera width")
     parser.add_argument("--height", type=int, default=720, help="requested camera height")
     parser.add_argument("--countdown", type=float, default=7, help="seconds to leave the frame")
     parser.add_argument("--samples", type=int, default=20, help="background frames to combine")
-    parser.add_argument("--color", choices=sorted(core_mod.PRESETS), default="red", help="cloth color preset")
-    parser.add_argument("--min-area", type=int, default=300, help="minimum cloth blob area in pixels")
-    parser.add_argument("--shadow-boost", action="store_true", help="boost shadowed red detection via CIELAB")
-    parser.add_argument("--no-half-res", action="store_true", help="run mask detection at full resolution")
+    parser.add_argument(
+        "--color", choices=sorted(core_mod.PRESETS), default="red", help="cloth color preset"
+    )
+    parser.add_argument(
+        "--min-area", type=int, default=300, help="minimum cloth blob area in pixels"
+    )
+    parser.add_argument(
+        "--shadow-boost", action="store_true", help="boost shadowed red detection via CIELAB"
+    )
+    parser.add_argument(
+        "--no-half-res", action="store_true", help="run mask detection at full resolution"
+    )
     parser.add_argument("--no-smooth", action="store_true", help="disable temporal alpha smoothing")
-    parser.add_argument("--save-bg", type=str, default=None, help="save captured background image to path")
-    parser.add_argument("--load-bg", type=str, default=None, help="load saved background image from path")
+    parser.add_argument(
+        "--save-bg", type=str, default=None, help="save captured background image to path"
+    )
+    parser.add_argument(
+        "--load-bg", type=str, default=None, help="load saved background image from path"
+    )
     parser.add_argument("--no-mirror", action="store_true")
-    parser.add_argument("--classic", action="store_true", help="launch classic OpenCV HighGUI window")
-    parser.add_argument("--download-models", action="store_true", help="pre-download all ML weights and exit")
+    parser.add_argument(
+        "--classic", action="store_true", help="launch classic OpenCV HighGUI window"
+    )
+    parser.add_argument(
+        "--download-models", action="store_true", help="pre-download all ML weights and exit"
+    )
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(raw_argv)
 

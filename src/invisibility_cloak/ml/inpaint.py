@@ -32,7 +32,11 @@ class LamaInpainter:
 
         self._frame_counter += 1
         need_refresh = self._cached_bg is None or self._cached_bg.shape != frame.shape
-        if not need_refresh and self._last_mask is not None and (self._frame_counter % refresh_every) != 0:
+        if (
+            not need_refresh
+            and self._last_mask is not None
+            and (self._frame_counter % refresh_every) != 0
+        ):
             inter = np.count_nonzero((binary > 0) & (self._last_mask > 0))
             union = max(1, np.count_nonzero((binary > 0) | (self._last_mask > 0)))
             if (inter / union) > 0.85:
@@ -42,10 +46,14 @@ class LamaInpainter:
         dilated = cv2.dilate(binary, _DILATE_KERNEL_11)
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         result_pil = self.model(Image.fromarray(rgb), Image.fromarray(dilated))
-        result_bgr = cv2.cvtColor(np.array(result_pil), cv2.COLOR_RGB2BGR).astype(np.uint8, copy=False)
+        result_bgr = np.asarray(
+            cv2.cvtColor(np.array(result_pil), cv2.COLOR_RGB2BGR),
+            dtype=np.uint8,
+        )
         if result_bgr.shape[:2] != (h, w):
-            result_bgr = cv2.resize(result_bgr, (w, h), interpolation=cv2.INTER_LINEAR).astype(
-                np.uint8, copy=False
+            result_bgr = np.asarray(
+                cv2.resize(result_bgr, (w, h), interpolation=cv2.INTER_LINEAR),
+                dtype=np.uint8,
             )
         self._cached_bg = result_bgr
         self._last_mask = binary
