@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=78.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "invisibility-cloak-studio"
+version = "0.2.0"
+description = "Real-time webcam invisibility cloak with chroma-keying, visual effects, and optional CUDA ML backends."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26,<3",
+    "opencv-python>=4.11,<5",
+    "Pillow>=10.0",
+    "imageio-ffmpeg>=0.5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.9",
+    "mypy>=1.14",
+    "pytest>=8.3",
+]
+
+[project.scripts]
+invisibility-cloak = "invisibility_cloak.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = false
+warn_unused_ignores = true
+warn_return_any = true
+disallow_untyped_defs = true
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = [
+    "cv2.*",
+    "imageio_ffmpeg.*",
+    "mediapipe.*",
+    "PIL.*",
+    "simple_lama_inpainting.*",
+    "torch.*",
+    "transformers.*",
+    "ultralytics.*",
+]
+ignore_missing_imports = true
