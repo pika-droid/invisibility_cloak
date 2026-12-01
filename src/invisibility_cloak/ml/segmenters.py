@@ -298,11 +298,11 @@ class DepthGatedDetector:
             depth = self.torch.nn.functional.interpolate(
                 depth.unsqueeze(1), size=(h, w), mode="bilinear", align_corners=False
             ).squeeze()
-        d = depth.detach().cpu().numpy().astype(np.float32)
+        d = np.asarray(depth.detach().cpu().numpy(), dtype=np.float32)
         d_min, d_max = float(np.min(d)), float(np.max(d))
         if d_max - d_min < 1e-6:
             return np.ones((h, w), dtype=np.float32)
-        return ((d - d_min) / (d_max - d_min)).astype(np.float32, copy=False)
+        return np.asarray((d - d_min) / (d_max - d_min), dtype=np.float32)
 
     def gate_alpha(self, frame: U8Array, alpha: F32Array, depth_cutoff: float = 0.55) -> F32Array:
         """Keep only alpha pixels whose relative closeness >= (1.0 - depth_cutoff)."""
